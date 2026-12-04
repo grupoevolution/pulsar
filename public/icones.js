@@ -48,6 +48,7 @@ const P = {
   dinheiro: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
   resposta: '<path d="M9 17 4 12l5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>',
   fila: '<path d="M3 6h18M3 12h18M3 18h12"/>',
+  filtro: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',
   usuario: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'
 }
 

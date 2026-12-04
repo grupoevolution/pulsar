@@ -374,3 +374,183 @@ export function modalBotao(conversaId) {
     } catch (e) { aviso(e.message, 'erro') }
   }
 }
+
+// ===================== LISTAS =====================
+const STATUS_LISTA = [['', 'Todos'], ['comprou', 'Compraram'], ['recorrente', '2+ compras'], ['nao_pagou', 'Não pagaram'], ['reembolsou', 'Reembolsaram']]
+const PERIODOS = [[0, 'Qualquer data'], [7, 'Últimos 7 dias'], [30, 'Últimos 30 dias'], [90, 'Últimos 3 meses'], [180, 'Últimos 6 meses'], [365, 'Último ano']]
+const ORDEM_LISTA = [['recentes', 'Mais recentes'], ['antigos', 'Mais antigos'], ['gasto', 'Gastaram mais'], ['compras', 'Mais compras'], ['nao_pagos', 'Mais Pix não pagos']]
+const NOME_GW = { kirvano: 'Kirvano', perfectpay: 'PerfectPay', planilha: 'Planilha' }
+const filtrosLista = { status: '', produtos: [], gateway: '', dias: 0, gasto_min: '', busca: '', lista: 0, ordem: 'recentes' }
+let opcoesLista = { produtos: [], gateways: [] }
+let contatosLista = []
+const dataCurta = (ts) => (ts ? new Date(ts).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—')
+
+function consultaLista(extra = {}) {
+  const f = { ...filtrosLista, ...extra }
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(f)) {
+    if (k === 'produtos') { if (v.length) q.set('produtos', v.join('|')) } else if (v) q.set(k, v)
+  }
+  return q.toString()
+}
+
+export async function desenharListas() {
+  const pg = $('#pagina')
+  let listas
+  try { [listas, opcoesLista] = await Promise.all([api('GET', '/api/listas'), api('GET', '/api/contatos/opcoes')]) } catch (e) { return aviso(e.message, 'erro') }
+  if (filtrosLista.lista && !listas.some((l) => l.id === filtrosLista.lista)) filtrosLista.lista = 0
+  const sel = (id, opcoes, atual) => `<select id="${id}">${opcoes.map(([v, n]) => `<option value="${v}" ${String(v) === String(atual) ? 'selected' : ''}>${n}</option>`).join('')}</select>`
+  const vazio = !opcoesLista.gateways.length
+  pg.innerHTML = `
+    <div class="topo subir"><div><h1>Listas</h1><p>Todos os seus clientes num lugar só, sem repetir: das planilhas e dos avisos da Kirvano e da PerfectPay.</p></div>
+      <button class="btn primario" id="btnImportar">${icone('cima')}Importar planilha</button></div>
+    ${vazio ? `<div class="vazio subir" style="--d:.05s">${icone('lista')}<h3>Nenhum cliente ainda</h3><p>Exporte o relatório de vendas na Kirvano (CSV) ou na PerfectPay (Excel) e importe aqui. Cada telefone vira um contato, com tudo o que ele já comprou.</p>
+      <button class="btn primario" id="btnImportar2">${icone('cima')}Importar planilha</button></div>` : `
+    <div class="listas-salvas subir" style="--d:.04s">
+      <button class="lista-chip ${!filtrosLista.lista ? 'ativa' : ''}" data-lista="0">${icone('usuario')}<b>Todos os clientes</b></button>
+      ${listas.map((l) => `<button class="lista-chip ${filtrosLista.lista === l.id ? 'ativa' : ''}" data-lista="${l.id}">${icone('lista')}<b>${esc(l.nome)}</b><small>${l.total.toLocaleString('pt-BR')}</small></button>`).join('')}
+    </div>
+    <div class="resumo quatro subir" style="--d:.06s" id="resumoLista"></div>
+    <div class="secao subir" style="--d:.1s">
+      <div class="filtros-lista">
+        <div class="busca">${icone('busca')}<input id="fBusca" placeholder="Buscar nome, telefone ou e-mail" value="${esc(filtrosLista.busca)}"></div>
+        <button class="btn" id="fProdutos">${icone('filtro')}${filtrosLista.produtos.length ? `Produtos (${filtrosLista.produtos.length})` : 'Todos os produtos'}</button>
+        ${opcoesLista.gateways.length > 1 ? sel('fGateway', [['', 'Todas as plataformas'], ...opcoesLista.gateways.map((g) => [g, NOME_GW[g] || g])], filtrosLista.gateway) : ''}
+        ${sel('fDias', PERIODOS, filtrosLista.dias)}
+        <input class="entrada-mini" id="fGasto" type="number" min="0" step="1" placeholder="Gastou no mín. R$" value="${esc(filtrosLista.gasto_min)}">
+        ${sel('fOrdem', ORDEM_LISTA, filtrosLista.ordem)}
+      </div>
+      <div class="filtros-lista"><div class="abas">${STATUS_LISTA.map(([v, n]) => `<button class="aba ${filtrosLista.status === v ? 'ativa' : ''}" data-status="${v}">${n}</button>`).join('')}</div></div>
+      <div class="barra-acoes">
+        <span class="info" id="infoLista"></span>
+        ${filtrosLista.lista ? `<button class="btn pequeno" id="btnRenomearLista">${icone('lapis')}Renomear</button><button class="btn pequeno perigo" id="btnApagarLista">${icone('lixo')}Apagar lista</button>` : ''}
+        <button class="btn pequeno" id="btnExportar">${icone('baixo')}Exportar Excel</button>
+        <button class="btn pequeno primario" id="btnSalvarLista">${icone('mais')}Salvar como lista</button>
+      </div>
+      <div id="tabelaLista"><p class="vazio-mini">Carregando…</p></div>
+    </div>`}`
+
+  $('#btnImportar').onclick = importarPlanilha
+  $('#btnImportar2')?.addEventListener('click', importarPlanilha)
+  if (vazio) return
+  pg.querySelectorAll('[data-lista]').forEach((b) => b.onclick = () => { filtrosLista.lista = Number(b.dataset.lista); desenharListas() })
+  pg.querySelectorAll('[data-status]').forEach((b) => b.onclick = () => {
+    filtrosLista.status = b.dataset.status
+    pg.querySelectorAll('[data-status]').forEach((x) => x.classList.toggle('ativa', x === b))
+    carregarContatos()
+  })
+  let tBusca
+  $('#fBusca').oninput = (e) => { clearTimeout(tBusca); tBusca = setTimeout(() => { filtrosLista.busca = e.target.value.trim(); carregarContatos() }, 350) }
+  $('#fGateway')?.addEventListener('change', (e) => { filtrosLista.gateway = e.target.value; carregarContatos() })
+  $('#fDias').onchange = (e) => { filtrosLista.dias = Number(e.target.value); carregarContatos() }
+  $('#fOrdem').onchange = (e) => { filtrosLista.ordem = e.target.value; carregarContatos() }
+  $('#fGasto').onchange = (e) => { filtrosLista.gasto_min = e.target.value; carregarContatos() }
+  $('#fProdutos').onclick = escolherProdutos
+  $('#btnExportar').onclick = () => { location.href = '/api/contatos/exportar?' + consultaLista() }
+  $('#btnSalvarLista').onclick = salvarLista
+  $('#btnApagarLista')?.addEventListener('click', async () => {
+    const l = listas.find((x) => x.id === filtrosLista.lista)
+    if (!await confirmar('Apagar lista?', `A lista "${l.nome}" some, mas os clientes continuam em "Todos os clientes".`, 'Apagar')) return
+    await api('DELETE', `/api/listas/${l.id}`); filtrosLista.lista = 0; desenharListas()
+  })
+  $('#btnRenomearLista')?.addEventListener('click', () => {
+    const l = listas.find((x) => x.id === filtrosLista.lista)
+    abrirModal(`<h2>Renomear lista</h2><form id="fRenL"><label class="campo"><span>Nome</span><input name="nome" maxlength="60" value="${esc(l.nome)}" required></label>
+      <div class="modal-botoes"><button type="button" class="btn" id="cRenL">Cancelar</button><button class="btn primario">Salvar</button></div></form>`)
+    $('#cRenL').onclick = fecharModal
+    $('#fRenL').onsubmit = async (e) => { e.preventDefault(); await api('PATCH', `/api/listas/${l.id}`, { nome: new FormData(e.target).get('nome') }); fecharModal(); desenharListas() }
+  })
+  carregarContatos()
+}
+
+async function carregarContatos(mais = false) {
+  const alvo = $('#tabelaLista'); if (!alvo) return
+  const offset = mais ? contatosLista.length : 0
+  let r
+  try { r = await api('GET', '/api/contatos?' + consultaLista({ offset })) } catch (e) { alvo.innerHTML = `<p class="vazio-mini">${esc(e.message)}</p>`; return }
+  contatosLista = mais ? contatosLista.concat(r.contatos) : r.contatos
+  const s = r.resumo
+  const n = (x) => Number(x || 0).toLocaleString('pt-BR')
+  $('#resumoLista').innerHTML = `
+    <div class="dado"><div class="dado-rotulo">${icone('usuario')}Contatos</div><div class="dado-valor">${n(s.contatos)}</div><div class="dado-sub">sem repetir telefone</div></div>
+    <div class="dado" style="--cor:rgba(52,211,153,.22)"><div class="dado-rotulo">${icone('aprovado')}Compraram</div><div class="dado-valor">${n(s.compradores)}</div><div class="dado-sub">${pct(s.compradores, s.contatos)} dos contatos</div></div>
+    <div class="dado" style="--cor:rgba(245,183,102,.18)"><div class="dado-rotulo">${icone('pix')}Não pagaram</div><div class="dado-valor">${n(s.nao_pagaram)}</div><div class="dado-sub">geraram Pix e nunca compraram</div></div>
+    <div class="dado"><div class="dado-rotulo">${icone('dinheiro')}Valor gasto</div><div class="dado-valor">${reais(s.valor)}</div><div class="dado-sub">soma das compras aprovadas</div></div>`
+  $('#infoLista').textContent = s.contatos ? `Mostrando ${n(contatosLista.length)} de ${n(s.contatos)}` : ''
+  if (!contatosLista.length) { alvo.innerHTML = '<p class="vazio-mini">Ninguém com esses filtros.</p>'; return }
+  alvo.innerHTML = `<div class="tabela-wrap"><table class="tabela"><thead><tr><th>Cliente</th><th class="num">Compras</th><th class="num">Gastou</th><th class="num">Não pagos</th><th>Produtos</th><th>Última vez</th><th></th></tr></thead><tbody>
+    ${contatosLista.map((c) => `<tr><td class="cel-cliente"><div>${esc(c.nome || 'Sem nome')}</div><div>${telefoneBonito(c.telefone)}${c.email ? ' · ' + esc(c.email) : ''}</div></td>
+      <td class="num">${c.compras}</td><td class="num">${c.gasto ? reais(c.gasto) : '—'}</td><td class="num">${c.nao_pagos || '—'}</td>
+      <td><div class="cel-produtos" title="${esc(c.produtos || '')}">${esc(c.produtos || '—')}</div></td><td>${dataCurta(c.ultima)}</td>
+      <td>${c.bloqueado ? '<span class="tag rosa">Bloqueado</span>' : c.reembolsos ? '<span class="tag cinza">Reembolsou</span>' : ''}</td></tr>`).join('')}
+    </tbody></table></div>
+    ${contatosLista.length < s.contatos ? `<div style="text-align:center;margin-top:12px"><button class="btn pequeno" id="maisContatos">Carregar mais</button></div>` : ''}`
+  $('#maisContatos')?.addEventListener('click', () => carregarContatos(true))
+}
+
+function escolherProdutos() {
+  const marcados = new Set(filtrosLista.produtos)
+  abrirModal(`<h2>Produtos</h2><p class="sub">Mostra só quem comprou ou gerou Pix destes produtos. Ex.: "Não pagaram" + "Grupo VIP" = quem gerou Pix do Grupo VIP e não pagou.</p>
+    <div class="busca" style="margin-bottom:6px">${icone('busca')}<input id="pBusca" placeholder="Buscar produto"></div>
+    <div class="lista-checks" id="pLista">${opcoesLista.produtos.map((p) => `<label data-nome="${esc(p.produto.toLowerCase())}"><input type="checkbox" value="${esc(p.produto)}" ${marcados.has(p.produto) ? 'checked' : ''}>${esc(p.produto)}<small>${p.n.toLocaleString('pt-BR')} vendas</small></label>`).join('')}</div>
+    <div class="modal-botoes"><button class="btn" id="pLimpar">Todos os produtos</button><button class="btn primario" id="pOk">Aplicar</button></div>`)
+  $('#pBusca').oninput = (e) => { const t = e.target.value.toLowerCase(); $('#pLista').querySelectorAll('label').forEach((l) => { l.style.display = l.dataset.nome.includes(t) ? '' : 'none' }) }
+  $('#pLimpar').onclick = () => { filtrosLista.produtos = []; fecharModal(); desenharListas() }
+  $('#pOk').onclick = () => { filtrosLista.produtos = [...$('#pLista').querySelectorAll('input:checked')].map((i) => i.value); fecharModal(); desenharListas() }
+}
+
+function salvarLista() {
+  const partes = [STATUS_LISTA.find(([v]) => v === filtrosLista.status)?.[1], filtrosLista.produtos.join(', '), PERIODOS.find(([v]) => v === filtrosLista.dias && v)?.[1]].filter((x) => x && x !== 'Todos')
+  abrirModal(`<h2>Salvar como lista</h2><p class="sub">Guarda quem aparece agora com estes filtros (${esc($('#infoLista').textContent.replace('Mostrando', '').split(' de ').pop() || '')} contatos). Depois você usa a lista nos Disparos.</p>
+    <form id="fSalvarL"><label class="campo"><span>Nome da lista</span><input name="nome" maxlength="60" required value="${esc(partes.join(' · ') || 'Todos os clientes')}"></label>
+    <div class="modal-botoes"><button type="button" class="btn" id="cSalvarL">Cancelar</button><button class="btn primario">Salvar</button></div></form>`)
+  $('#cSalvarL').onclick = fecharModal
+  $('#fSalvarL input').select()
+  $('#fSalvarL').onsubmit = async (e) => {
+    e.preventDefault()
+    const filtros = Object.fromEntries(new URLSearchParams(consultaLista()))
+    try {
+      const r = await api('POST', '/api/listas', { nome: new FormData(e.target).get('nome'), filtros })
+      fecharModal(); aviso(`Lista "${r.nome}" salva com ${r.total.toLocaleString('pt-BR')} contatos`)
+      Object.assign(filtrosLista, { status: '', produtos: [], gateway: '', dias: 0, gasto_min: '', busca: '', lista: r.id }); desenharListas()
+    } catch (err) { aviso(err.message, 'erro') }
+  }
+}
+
+async function importarPlanilha() {
+  let importacoes = []
+  try { importacoes = await api('GET', '/api/importacoes') } catch {}
+  abrirModal(`<h2>Importar planilha</h2><p class="sub">Aceita o relatório de vendas da <b>Kirvano</b> (CSV) e da <b>PerfectPay</b> (Excel), ou qualquer planilha com colunas <b>Nome</b> e <b>Telefone</b>. Pode importar a mesma planilha de novo: nada se repete, só atualiza.</p>
+    <label class="arquivo-zona" id="zonaArq">${icone('cima')}<b id="nomeArq">Escolher arquivo</b><span>CSV ou Excel (.xlsx)</span><input type="file" id="arqLista" hidden accept=".csv,.xlsx,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
+    <label class="campo" style="margin-top:14px"><span>Salvar também como lista (opcional)</span><input id="nomeListaImp" maxlength="60" placeholder="Ex.: Compradores Kirvano 2025"></label>
+    <div id="resImp"></div>
+    ${importacoes.length ? `<h3 style="font-size:13.5px;margin:16px 0 6px;color:var(--texto-2)">Importações anteriores</h3>
+      <div class="lista-checks" style="max-height:none">${importacoes.slice(0, 8).map((i) => `<div class="cel-cliente" style="display:flex;align-items:center;gap:10px;padding:6px 4px"><div style="flex:1;min-width:0"><div class="cel-produtos" style="max-width:none">${esc(i.arquivo)}</div><div>${NOME_GW[i.gateway] || i.gateway} · ${dataCurta(i.criado_em)} · ${(i.contatos || 0).toLocaleString('pt-BR')} contatos</div></div><button class="btn-icone" data-desfazer="${i.id}" title="Desfazer importação">${icone('lixo')}</button></div>`).join('')}</div>` : ''}
+    <div class="modal-botoes"><button class="btn" id="cImp">Fechar</button><button class="btn primario" id="okImp" disabled>Importar</button></div>`)
+  const inp = $('#arqLista'), zona = $('#zonaArq')
+  const escolher = (f) => { if (!f) return; zona.arquivo = f; $('#nomeArq').textContent = f.name; $('#okImp').disabled = false }
+  inp.onchange = () => escolher(inp.files[0])
+  zona.ondragover = (e) => { e.preventDefault(); zona.classList.add('sobre') }
+  zona.ondragleave = () => zona.classList.remove('sobre')
+  zona.ondrop = (e) => { e.preventDefault(); zona.classList.remove('sobre'); escolher(e.dataTransfer.files[0]) }
+  $('#cImp').onclick = () => { fecharModal(); desenharListas() }
+  $('#modalCaixa').querySelectorAll('[data-desfazer]').forEach((b) => b.onclick = async () => {
+    if (!await confirmar('Desfazer importação?', 'As vendas que vieram dessa planilha saem da base. Os avisos da Kirvano/PerfectPay continuam.', 'Desfazer')) return importarPlanilha()
+    await api('DELETE', `/api/importacoes/${b.dataset.desfazer}`); aviso('Importação desfeita'); importarPlanilha()
+  })
+  $('#okImp').onclick = async () => {
+    const b = $('#okImp'); b.disabled = true; b.textContent = 'Lendo planilha…'
+    const fd = new FormData(); fd.append('arquivo', zona.arquivo); fd.append('lista', $('#nomeListaImp').value)
+    try {
+      const r = await api('POST', '/api/listas/importar', fd)
+      const n = (x) => x.toLocaleString('pt-BR')
+      $('#resImp').innerHTML = `<div class="resultado-import">
+        <div class="mini"><b>${n(r.contatos)}</b><span>contatos (${NOME_GW[r.gateway]})</span></div>
+        <div class="mini"><b>${n(r.novas)}</b><span>vendas novas</span></div>
+        <div class="mini"><b>${n(r.atualizadas)}</b><span>já existiam</span></div></div>
+        ${r.sem_telefone ? `<p class="sub" style="margin:0">${n(r.sem_telefone)} linhas sem telefone foram ignoradas.</p>` : ''}`
+      if (r.lista_id) filtrosLista.lista = r.lista_id
+      b.textContent = 'Importado'; aviso('Planilha importada')
+    } catch (e) { aviso(e.message, 'erro'); b.disabled = false; b.textContent = 'Importar' }
+  }
+}

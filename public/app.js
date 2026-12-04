@@ -1,6 +1,6 @@
 // Pulsar — painel (sem framework, leve)
 import { icone, marca } from './icones.js'
-import { desenharAutomacoes, desenharResultados, desenharAjustes, atualizarAutomacoesAoVivo, modalBotao } from './paginas.js'
+import { desenharListas, desenharAutomacoes, desenharResultados, desenharAjustes, atualizarAutomacoesAoVivo, modalBotao } from './paginas.js'
 
 const $ = (s, el = document) => el.querySelector(s)
 const CORES = ['#8C7BEF', '#34D399', '#F5B766', '#EF7C99', '#5BC0EB', '#C9BBFF', '#FF9F68', '#7EE0C3', '#F472B6', '#A3E635']
@@ -122,11 +122,11 @@ const PAGINAS = [
   { id: 'conversas', nome: 'Conversas', icone: 'conversas' },
   { id: 'numeros', nome: 'Números', icone: 'celular' },
   { id: 'automacoes', nome: 'Automações', icone: 'raio' },
+  { id: 'listas', nome: 'Listas', icone: 'lista' },
   { id: 'resultados', nome: 'Resultados', icone: 'grafico' },
   { id: 'ajustes', nome: 'Ajustes', icone: 'engrenagem' }
 ]
 const EM_BREVE = [
-  { nome: 'Listas', icone: 'lista' },
   { nome: 'Disparos', icone: 'disparo' },
   { nome: 'Palavra-chave', icone: 'resposta' }
 ]
@@ -213,6 +213,7 @@ function desenharPagina() {
   $('#app').classList.remove('em-chat')
   if (p === 'numeros') { desenharNumeros(); carregarNumeros() }
   else if (p === 'automacoes') desenharAutomacoes()
+  else if (p === 'listas') desenharListas()
   else if (p === 'resultados') desenharResultados()
   else if (p === 'ajustes') desenharAjustes()
   else desenharConversas()
