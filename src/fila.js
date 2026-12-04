@@ -59,7 +59,9 @@ function disponivel(n, p, semLimite = false) {
   if (!n.ativo || !wa.socketPronto(n.id)) return 'desconectado'
   if (n.pausado_ate && n.pausado_ate > Date.now()) return 'pausado'
   if (!semLimite && enviadasAutoHoje(n.id) >= limiteDeHoje(n, p)) return 'limite'
-  if (ocupado.has(n.id) || (livreEm.get(n.id) || 0) > Date.now()) return 'ocupado'
+  if (ocupado.has(n.id)) return 'ocupado'
+  // Resposta a quem acabou de falar com a gente (numero_fixo) não espera o intervalo entre contatos
+  if (!semLimite && (livreEm.get(n.id) || 0) > Date.now()) return 'ocupado'
   return 'ok'
 }
 
@@ -174,7 +176,10 @@ async function girar() {
       db.prepare("UPDATE fila SET status = 'enviando', numero_id = ? WHERE id = ?").run(escolha.numero.id, item.id)
       processar(item, escolha.numero, p).finally(() => {
         ocupado.delete(escolha.numero.id)
-        livreEm.set(escolha.numero.id, Date.now() + aleatorio(p.intervalo_min, p.intervalo_max) * 1000)
+        // Depois de uma resposta, o intervalo que já corria continua valendo (no mínimo 30–60 s até o próximo contato novo)
+        const prox = item.numero_fixo ? Math.max(livreEm.get(escolha.numero.id) || 0, Date.now() + aleatorio(30, 60) * 1000)
+          : Date.now() + aleatorio(p.intervalo_min, p.intervalo_max) * 1000
+        livreEm.set(escolha.numero.id, prox)
       })
     }
   } catch (e) { console.error('[fila]', e) }
