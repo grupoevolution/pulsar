@@ -43,7 +43,7 @@ rotasWebhook.all('/:gateway/:segredo', (req, res) => {
 // ---------- automações ----------
 const PASSOS_VALIDOS = ['texto', 'pix', 'link', 'respostas', 'imagem', 'video', 'audio', 'espera']
 
-function limparPassos(passos) {
+export function limparPassos(passos) {
   if (!Array.isArray(passos)) return []
   return passos.slice(0, 12).filter((p) => PASSOS_VALIDOS.includes(p?.tipo)).map((p) => ({
     tipo: p.tipo,

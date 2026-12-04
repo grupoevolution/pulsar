@@ -2,7 +2,7 @@
 import { Router } from 'express'
 import { db, inicioDoDia } from '../db.js'
 import * as wa from '../wa/gerenciador.js'
-import { limiteDeHoje, enviadasAutoHoje } from '../fila.js'
+import { limiteDeHoje, enviadasAutoHoje, disparosHoje, limiteDisparoHoje } from '../fila.js'
 
 export const rotasNumeros = Router()
 
@@ -11,7 +11,7 @@ function montar(n) {
   const enviadas = db.prepare('SELECT COUNT(*) c FROM mensagens WHERE numero_id = ? AND de_mim = 1 AND criado_em >= ?').get(n.id, hoje).c
   const recebidas = db.prepare('SELECT COUNT(*) c FROM mensagens WHERE numero_id = ? AND de_mim = 0 AND criado_em >= ?').get(n.id, hoje).c
   const pausado = n.pausado_ate && n.pausado_ate > Date.now()
-  return { ...n, ...wa.resumo(n.id), enviadas_hoje: enviadas, recebidas_hoje: recebidas, auto_hoje: enviadasAutoHoje(n.id), limite_hoje: limiteDeHoje(n), pausado: !!pausado }
+  return { ...n, ...wa.resumo(n.id), enviadas_hoje: enviadas, recebidas_hoje: recebidas, auto_hoje: enviadasAutoHoje(n.id), limite_hoje: limiteDeHoje(n), disparos_hoje: disparosHoje(n.id), limite_disparo_hoje: limiteDisparoHoje(n), pausado: !!pausado }
 }
 
 rotasNumeros.get('/', (req, res) => {
@@ -35,7 +35,9 @@ function pegar(req, res) {
 
 rotasNumeros.patch('/:id', async (req, res) => {
   const n = pegar(req, res); if (!n) return
-  const { nome, ativo, limite_diario, aquecimento } = req.body || {}
+  const { nome, ativo, limite_diario, aquecimento, disparos, limite_disparo } = req.body || {}
+  if (typeof disparos === 'boolean') db.prepare('UPDATE numeros SET disparos = ? WHERE id = ?').run(disparos ? 1 : 0, n.id)
+  if (limite_disparo !== undefined) db.prepare('UPDATE numeros SET limite_disparo = ? WHERE id = ?').run(Math.max(1, Math.min(500, Number(limite_disparo) || 40)), n.id)
   if (limite_diario !== undefined) db.prepare('UPDATE numeros SET limite_diario = ? WHERE id = ?').run(Math.max(1, Math.min(2000, Number(limite_diario) || 200)), n.id)
   if (typeof aquecimento === 'boolean') db.prepare('UPDATE numeros SET aquecimento = ? WHERE id = ?').run(aquecimento ? 1 : 0, n.id)
   if (typeof nome === 'string' && nome.trim()) db.prepare('UPDATE numeros SET nome = ? WHERE id = ?').run(nome.trim().slice(0, 40), n.id)
