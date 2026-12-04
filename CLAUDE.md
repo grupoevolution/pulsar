@@ -47,7 +47,9 @@ Sistema de WhatsApp para vendas de produtos digitais (Kirvano e PerfectPay). Fei
 - **Resultados**: valor recuperado, % de recuperação, mensagens, respostas (cliente escreveu em até 48 h), vendas aprovadas; por dia e por número.
 - **Listas** (`src/planilhas.js`, `src/rotas/listas.js`): importa o relatório de vendas da Kirvano (CSV `;` em Windows-1252) e da PerfectPay (.xlsx, lido sem biblioteca: zip + XML) ou qualquer planilha com Nome/Telefone. Vendas vão para a tabela `historico` (sem repetir: gateway + código). Clientes = vendas importadas + vendas dos webhooks, agrupadas por telefone (`chaveTelefone`: celular sem o 9 ganha o 9, para juntar o mesmo cliente). Filtros: compraram / 2+ compras / não pagaram / reembolsaram, produto, plataforma, período, gasto mínimo, busca; ordenar; salvar como lista (lista fixa em `lista_contatos`); exportar CSV para Excel; desfazer importação. Testado com 100 mil vendas (importa em ~1 s, filtra em ~0,3 s).
 - **Disparos** (`src/disparos.js`, `src/rotas/disparos.js`): campanha para uma lista salva, com até 4 etapas. Etapa 1 vai para todos (padrão: aviso de domínio novo com botões [Sim, quero] [Não], sem link); a etapa seguinte só vai para quem responder, pelo mesmo número (`numero_fixo` na fila, origem `disparo_resposta`, fura o horário e o limite). "Não"/SAIR para. Quem comprou mais recente recebe primeiro. O alimentador (a cada 10 s) põe só ~2 contatos por chip na fila. Só disparam os números marcados "Usar em disparos" (cartão do número → escudo, ou "Escolher chips"), cada um com `limite_disparo` próprio (padrão 40/dia, e nunca acima do aquecimento). Pausar devolve à espera quem ainda não recebeu. Fila avisa o fim de cada envio pelo evento `fila_fim` no `barramento`.
-- **Menu no celular**: Conversas, Números, Disparos, Automações + "Mais" (Listas, Resultados, Ajustes).
+- **Respostas** (`src/respostas.js`, tela Respostas): palavra-chave (contém / exata, palavras inteiras, sem acento; não repete para a mesma pessoa por X h) e saudação (1ª mensagem do contato, ou depois de X dias sem conversa). Vêm desligadas: "Saudação" e "Acesso / link" (precisa do link). Saem pelo mesmo número, em 3–8 s, a qualquer hora. Ordem: disparo esperando resposta > palavra-chave > saudação. "Não"/SAIR nunca recebem.
+- **Google Contatos** (`src/google.js`, seção em Ajustes): People API com OAuth da conta Google dele (ID e chave secreta do cliente colados em Ajustes — Claude NÃO digita a chave secreta; quem cola é ele). Salva no marcador "Pulsar", um por vez (1,5 s), quem respondeu o disparo (menos "Não") e quem mandou qualquer mensagem (menos SAIR); botão para salvar também quem já conversou. Limite do Google: 25 mil por conta. Endereço de retorno: `<site>/api/google/retorno`.
+- **Menu no celular**: Conversas, Números, Disparos, Automações + "Mais" (Listas, Respostas, Resultados, Ajustes).
 - **Conversa**: botão para mandar mensagem com botão (copiar código / link / respostas) e bloquear o cliente para envios automáticos.
 - Tempo real no painel via SSE (`/api/stream`).
 - Grupos, status e canais são ignorados.
@@ -57,8 +59,8 @@ Sistema de WhatsApp para vendas de produtos digitais (Kirvano e PerfectPay). Fei
 1. ~~Webhooks, rodízio, proteção, resultados~~ (feito 2026-12-04). Falta: confirmar com um webhook real da Kirvano e da PerfectPay (ver aba "Avisos dos gateways").
 4. ~~Listas~~ (feito 2026-12-04).
 5. ~~Disparos~~ (feito 2026-12-04). Falta testar com chip real: botão de resposta "Sim" chegando como texto (lido de `interactiveResponseMessage` body ou `paramsJson.id`).
-6. Palavra-chave / saudação.
-7. Status e salvar contatos (Google Contacts).
+6. ~~Palavra-chave / saudação e Google Contatos~~ (feito 2026-12-04). Falta: criar a chave no Google Cloud e conectar a conta dele.
+7. Status: ele NÃO quer (2026-12-04).
 8. Trocar Baileys para 7.0.x (falha de segurança) testando dentro do Pulsar.
 
 ## Estrutura
@@ -73,6 +75,9 @@ src/planilhas.js         leitura das planilhas (CSV/Excel) da Kirvano, PerfectPa
 src/rotas/listas.js      API de contatos, listas, importar e exportar
 src/disparos.js          motor dos disparos (alimentador, respostas, etapas)
 src/rotas/disparos.js    API de disparos
+src/respostas.js         palavra-chave e saudação
+src/google.js            Google Contatos (OAuth + People API)
+src/rotas/respostas.js   API de respostas e do Google
 src/rotas/automacoes.js  API de automações, webhooks, fila, ajustes, bloqueio, resultados
 src/auth.js              login único
 src/eventos.js           tempo real (SSE)
