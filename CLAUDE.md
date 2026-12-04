@@ -63,6 +63,7 @@ Sistema de WhatsApp para vendas de produtos digitais (Kirvano e PerfectPay). Fei
    **Google Contatos: PAUSADO a pedido dele (2026-12-04).** O que está no ar salva numa conta só, mas ele vai usar 2 celulares com 3 WhatsApps cada e uma conta Google por celular → precisa de várias contas, cada uma com seus WhatsApps. Versão com várias contas começada em `git stash` ("Google Contatos com várias contas"): falta tabela `google_contas` + `contatos_google` no db.js, rotas e tela. No Google Cloud (conta Grupo Evolution) já existe o projeto "Pulsar" (tranquil-buffer-516704-c7) com a People API ativada; a tela de consentimento parou no último passo (aceitar a política de dados do Google: precisa do OK dele). Depois: criar cliente OAuth (Web, endereço de retorno `<site>/api/google/retorno`), publicar o app (sair do modo teste, senão a autorização expira em 7 dias), e ele cola ID + chave secreta no Pulsar.
 7. Status: ele NÃO quer (2026-12-04).
 8. Trocar Baileys para 7.0.x (falha de segurança) testando dentro do Pulsar.
+9. **Ideia futura (ele pediu para depois, 2026-12-05):** áudios prontos. Uma biblioteca de áudios salvos e, na conversa aberta, um botão que abre a lista e manda o áudio escolhido como gravado na hora.
 
 ## Estrutura
 ```
