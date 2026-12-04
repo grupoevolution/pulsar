@@ -82,6 +82,7 @@ Sem `PAINEL_SENHA`, o sistema cria uma senha temporária em `data/.senha-tempora
 - Domínio com HTTPS (o EasyPanel faz). Gravar áudio no navegador exige HTTPS.
 
 ## Cuidados
+- Dockerfile em 2 etapas: a 1ª tem git + ferramentas de compilação, porque o Baileys baixa o `libsignal` direto do GitHub (o package-lock aponta por SSH; o Dockerfile troca para HTTPS). Sem isso o build quebra no `npm ci`.
 - Nunca atualizar o Baileys sem testar conexão por alguns minutos + botões no iPhone e no Android.
 - `data/` nunca vai pro git (tem as sessões do WhatsApp = acesso aos números).
 - Uma pasta de sessão por número em `data/sessoes/<id>`.
