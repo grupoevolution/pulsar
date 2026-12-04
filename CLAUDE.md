@@ -25,6 +25,7 @@ Sistema de WhatsApp para vendas de produtos digitais (Kirvano e PerfectPay). Fei
 | 2026-12-04 | Banco: **SQLite** (arquivo no volume) | Leve, sem serviço extra. |
 | 2026-12-04 | Painel sem framework (HTML + CSS + JS puro, sem build) | Leve e simples de manter. |
 | 2026-12-04 | **Falha de segurança no Baileys rc.9** (GHSA-qvv5-jq5g-4cgg, crítica: mensagens falsificadas). Paliativo aplicado: ignorar `messages.upsert` com `requestId` e `shouldSyncHistoryMessage: () => false` | Corrigida só a partir da 7.0.0-rc12 / 7.0.0. **PENDENTE: testar 7.0.x (conexão estável por vários minutos + botões iPhone/Android) e trocar.** |
+| 2026-12-04 | Aviso de domínio novo para ~100 mil compradores antigos: sugerido 1º redirecionar o domínio antigo, 2º SMS, 3º WhatsApp com chips separados, recentes primeiro, 1ª mensagem com botões e link só para quem responder. API oficial da Meta não serve (proíbe produto adulto). | Ele levou muitos bloqueios mandando direto pelo WhatsApp. Aguardando decisão dele. |
 | 2026-12-04 | Status (stories): **desligado de fábrica** | No sistema antigo derrubou números. Testar com 1 número e mostrar o risco antes. NÃO testar no número principal dele. |
 
 ## Estado atual (o que já existe)
@@ -43,6 +44,7 @@ Sistema de WhatsApp para vendas de produtos digitais (Kirvano e PerfectPay). Fei
   - Abas: últimas vendas, fila de envios, avisos dos gateways (JSON completo).
 - **Fila + rodízio + proteção** (`src/fila.js`, roda a cada 3 s): cliente fica no número que já conversou; senão vai pro menos usado. Intervalo sorteado 20–55 s por número, horário 8h–22h, limite diário por número com aquecimento (20 + 15/dia), "digitando…", pausa automática após 3 falhas, lista de bloqueio (SAIR/PARAR/STOP/CANCELAR responde e bloqueia). Tudo ajustável na tela Ajustes; limite por número no ícone de escudo do cartão.
 - **Resultados**: valor recuperado, % de recuperação, mensagens, respostas (cliente escreveu em até 48 h), vendas aprovadas; por dia e por número.
+- **Listas** (`src/planilhas.js`, `src/rotas/listas.js`): importa o relatório de vendas da Kirvano (CSV `;` em Windows-1252) e da PerfectPay (.xlsx, lido sem biblioteca: zip + XML) ou qualquer planilha com Nome/Telefone. Vendas vão para a tabela `historico` (sem repetir: gateway + código). Clientes = vendas importadas + vendas dos webhooks, agrupadas por telefone (`chaveTelefone`: celular sem o 9 ganha o 9, para juntar o mesmo cliente). Filtros: compraram / 2+ compras / não pagaram / reembolsaram, produto, plataforma, período, gasto mínimo, busca; ordenar; salvar como lista (lista fixa em `lista_contatos`); exportar CSV para Excel; desfazer importação. Testado com 100 mil vendas (importa em ~1 s, filtra em ~0,3 s).
 - **Conversa**: botão para mandar mensagem com botão (copiar código / link / respostas) e bloquear o cliente para envios automáticos.
 - Tempo real no painel via SSE (`/api/stream`).
 - Grupos, status e canais são ignorados.
@@ -50,7 +52,7 @@ Sistema de WhatsApp para vendas de produtos digitais (Kirvano e PerfectPay). Fei
 
 ## Próximos passos (ordem combinada)
 1. ~~Webhooks, rodízio, proteção, resultados~~ (feito 2026-12-04). Falta: confirmar com um webhook real da Kirvano e da PerfectPay (ver aba "Avisos dos gateways").
-4. Listas de clientes (importar CSV/Excel da Kirvano e PerfectPay — pedir arquivo de exemplo antes).
+4. ~~Listas~~ (feito 2026-12-04).
 5. Disparos e funis (continua só quando o cliente responde).
 6. Palavra-chave / saudação.
 7. Status e salvar contatos (Google Contacts).
@@ -64,6 +66,8 @@ src/db.js                SQLite (numeros, conversas, mensagens, ajustes, automac
 src/util.js              telefone, variáveis/variações de texto, ajustes de proteção
 src/automacoes.js        leitura dos webhooks Kirvano/PerfectPay e regras de cada automação
 src/fila.js              fila de envios, rodízio, limites, pausa automática
+src/planilhas.js         leitura das planilhas (CSV/Excel) da Kirvano, PerfectPay ou manual
+src/rotas/listas.js      API de contatos, listas, importar e exportar
 src/rotas/automacoes.js  API de automações, webhooks, fila, ajustes, bloqueio, resultados
 src/auth.js              login único
 src/eventos.js           tempo real (SSE)
