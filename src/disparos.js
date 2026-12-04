@@ -13,8 +13,8 @@ import { enfileirar, disparosHoje, limiteDisparoHoje } from './fila.js'
 import { chaveTelefone, primeiroNome, aleatorio, lerAjustes } from './util.js'
 import * as wa from './wa/gerenciador.js'
 
-const limpar = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim()
-const NEGATIVAS = /^(nao|n|no|nope|negativo|agora nao|nao quero|nao obrigad|nao precisa|sair|parar|pare|stop|cancelar|remover|descadastrar)\b/
+export const limpar = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim()
+export const NEGATIVAS = /^(nao|n|no|nope|negativo|agora nao|nao quero|nao obrigad|nao precisa|sair|parar|pare|stop|cancelar|remover|descadastrar)\b/
 
 export const ETAPAS_PADRAO = [
   { passos: [{ tipo: 'respostas', texto: '{Oi|Olá} {nome}, tudo bem? Aqui é da equipe do *{produto}*.\n\nMudamos o endereço da área de membros e alguns clientes ficaram sem conseguir entrar. Quer que eu te mande o seu novo link de acesso?', opcoes: ['Sim, quero', 'Não'] }] },
@@ -26,7 +26,7 @@ const dadosContato = db.prepare(`SELECT nome, produto, email FROM (
     SELECT nome, produto, email, criado_em FROM historico WHERE chave = ?
     UNION ALL SELECT nome, produto, email, criado_em FROM vendas WHERE telefone = ? OR telefone = ?
   ) ORDER BY (nome IS NULL), criado_em DESC LIMIT 1`)
-function varsDe(tel) {
+export function varsDe(tel) {
   const curto = tel.length === 13 ? tel.slice(0, 4) + tel.slice(5) : tel
   const d = dadosContato.get(tel, tel, curto) || {}
   return { nome: primeiroNome(d.nome) || '', nome_completo: d.nome || '', produto: d.produto || '', email: d.email || '' }
@@ -95,10 +95,12 @@ barramento.on('recebida', ({ conversa, mensagem }) => {
   const c = db.prepare(`SELECT dc.*, d.etapas, d.status AS d_status FROM disparo_contatos dc JOIN disparos d ON d.id = dc.disparo_id
     WHERE dc.telefone = ? AND dc.status = 'enviado' ORDER BY dc.enviado_em DESC LIMIT 1`).get(tel)
   if (!c) return
+  mensagem.tratadaPorDisparo = true
   const texto = mensagem.texto || ''
   const agora = Date.now()
   db.prepare('UPDATE disparo_contatos SET respondeu_em = COALESCE(respondeu_em, ?), resposta = COALESCE(resposta, ?) WHERE id = ?').run(agora, texto.slice(0, 200) || mensagem.tipo, c.id)
   if (NEGATIVAS.test(limpar(texto))) {
+    mensagem.negativa = true
     db.prepare("UPDATE disparo_contatos SET status = 'nao' WHERE id = ?").run(c.id)
     return avisar('disparo', { id: c.disparo_id })
   }

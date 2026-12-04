@@ -127,7 +127,7 @@ async function girar() {
     const { protecao: p } = lerAjustes()
     const itens = db.prepare("SELECT * FROM fila WHERE status = 'pendente' AND agendado_para <= ? ORDER BY prioridade, agendado_para LIMIT 30").all(Date.now())
     for (const item of itens) {
-      if (item.origem !== 'teste' && item.origem !== 'disparo_resposta') {
+      if (!['teste', 'disparo_resposta', 'palavra', 'saudacao'].includes(item.origem)) {
         const abre = proximoHorarioPermitido(p)
         if (abre > Date.now()) { db.prepare('UPDATE fila SET agendado_para = ? WHERE id = ?').run(abre + Math.random() * 600000, item.id); continue }
       }

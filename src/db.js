@@ -175,6 +175,32 @@ CREATE TABLE IF NOT EXISTS disparo_contatos (
 );
 CREATE INDEX IF NOT EXISTS dc_fila ON disparo_contatos(disparo_id, status, ordem);
 CREATE INDEX IF NOT EXISTS dc_tel ON disparo_contatos(telefone, status);
+
+-- Respostas automáticas: palavra-chave e saudação
+CREATE TABLE IF NOT EXISTS respostas_auto (
+  id INTEGER PRIMARY KEY,
+  tipo TEXT NOT NULL,                 -- palavra | saudacao
+  nome TEXT NOT NULL,
+  palavras TEXT NOT NULL DEFAULT '[]',
+  modo TEXT NOT NULL DEFAULT 'contem', -- contem | exata
+  passos TEXT NOT NULL,
+  ativo INTEGER NOT NULL DEFAULT 0,
+  numeros TEXT,                       -- null = todos; [ids]
+  repetir_horas INTEGER NOT NULL DEFAULT 24,
+  dias_sem_conversa INTEGER NOT NULL DEFAULT 0,
+  usos INTEGER NOT NULL DEFAULT 0,
+  criado_em INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS respostas_log (regra_id INTEGER, telefone TEXT, em INTEGER);
+CREATE INDEX IF NOT EXISTS respostas_log_i ON respostas_log(regra_id, telefone, em);
+
+-- Google Contatos: quem foi (ou vai ser) salvo
+CREATE TABLE IF NOT EXISTS google_contatos (
+  telefone TEXT PRIMARY KEY, nome TEXT, motivo TEXT,
+  status TEXT NOT NULL DEFAULT 'pendente', -- pendente | salvo | erro
+  erro TEXT, recurso TEXT, tentativas INTEGER NOT NULL DEFAULT 0,
+  criado_em INTEGER NOT NULL, salvo_em INTEGER
+);
 `)
 
 export const agora = () => Date.now()
