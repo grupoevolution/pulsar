@@ -8,7 +8,7 @@ import path from 'path'
 import { delay } from 'baileys'
 import { db, inicioDoDia } from './db.js'
 import { PASTA_MIDIA } from './config.js'
-import { avisar } from './eventos.js'
+import { avisar, barramento } from './eventos.js'
 import { lerAjustes, preencher, aleatorio, proximoHorarioPermitido, normalizarTelefone } from './util.js'
 import * as wa from './wa/gerenciador.js'
 import { enviarTexto, enviarBotoes, enviarMidia, acharOuCriarConversa } from './wa/mensagens.js'
@@ -18,12 +18,12 @@ const livreEm = new Map()   // número -> quando pode mandar o próximo (interva
 let girando = false
 
 // ---------- colocar na fila ----------
-export function enfileirar({ origem, telefone, nome, passos, vars = {}, quando = Date.now(), prioridade = 5, vendaId = null }) {
+export function enfileirar({ origem, telefone, nome, passos, vars = {}, quando = Date.now(), prioridade = 5, vendaId = null, numeroFixo = null, disparoContatoId = null }) {
   const tel = normalizarTelefone(telefone)
   if (!tel) return null
-  const r = db.prepare(`INSERT INTO fila (origem, venda_id, telefone, nome, passos, vars, agendado_para, prioridade, criado_em)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(origem, vendaId, tel, nome || null, JSON.stringify(passos), JSON.stringify(vars), quando, prioridade, Date.now())
+  const r = db.prepare(`INSERT INTO fila (origem, venda_id, telefone, nome, passos, vars, agendado_para, prioridade, criado_em, numero_fixo, disparo_contato_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(origem, vendaId, tel, nome || null, JSON.stringify(passos), JSON.stringify(vars), quando, prioridade, Date.now(), numeroFixo, disparoContatoId)
   avisar('fila', { id: Number(r.lastInsertRowid) })
   return Number(r.lastInsertRowid)
 }
@@ -47,17 +47,33 @@ export function enviadasAutoHoje(numeroId) {
   return db.prepare("SELECT COUNT(*) c FROM fila WHERE numero_id = ? AND status = 'enviada' AND enviado_em >= ?").get(numeroId, inicioDoDia()).c
 }
 
-function disponivel(n, p) {
+// Disparos contam à parte: cada chip tem um limite de contatos novos por dia
+export function disparosHoje(numeroId) {
+  return db.prepare("SELECT COUNT(*) c FROM fila WHERE numero_id = ? AND origem = 'disparo' AND status = 'enviada' AND enviado_em >= ?").get(numeroId, inicioDoDia()).c
+}
+export function limiteDisparoHoje(n, p = lerAjustes().protecao) {
+  return Math.min(n.limite_disparo || 40, limiteDeHoje(n, p))
+}
+
+function disponivel(n, p, semLimite = false) {
   if (!n.ativo || !wa.socketPronto(n.id)) return 'desconectado'
   if (n.pausado_ate && n.pausado_ate > Date.now()) return 'pausado'
-  if (enviadasAutoHoje(n.id) >= limiteDeHoje(n, p)) return 'limite'
+  if (!semLimite && enviadasAutoHoje(n.id) >= limiteDeHoje(n, p)) return 'limite'
   if (ocupado.has(n.id) || (livreEm.get(n.id) || 0) > Date.now()) return 'ocupado'
   return 'ok'
 }
 
 // Escolhe o número: primeiro o que já conversa com o cliente; senão o menos usado hoje
-function escolherNumero(telefone, p) {
-  const numeros = db.prepare('SELECT * FROM numeros').all()
+function escolherNumero(item, p) {
+  const telefone = item.telefone
+  let numeros = db.prepare('SELECT * FROM numeros').all()
+  // Resposta de um disparo: sai pelo mesmo número da conversa, mesmo fora do limite
+  if (item.numero_fixo) {
+    const n = numeros.find((x) => x.id === item.numero_fixo)
+    return n && disponivel(n, p, true) === 'ok' ? { numero: n } : { esperar: true }
+  }
+  // Disparo: só os números liberados para disparo e que ainda têm limite hoje
+  if (item.origem === 'disparo') numeros = numeros.filter((n) => n.disparos && disparosHoje(n.id) < limiteDisparoHoje(n, p))
   const dono = db.prepare('SELECT numero_id FROM conversas WHERE telefone = ? ORDER BY ultima_em DESC LIMIT 1').get(telefone)
   if (dono) {
     const n = numeros.find((x) => x.id === dono.numero_id)
@@ -111,12 +127,13 @@ async function girar() {
     const { protecao: p } = lerAjustes()
     const itens = db.prepare("SELECT * FROM fila WHERE status = 'pendente' AND agendado_para <= ? ORDER BY prioridade, agendado_para LIMIT 30").all(Date.now())
     for (const item of itens) {
-      if (item.origem !== 'teste') {
+      if (item.origem !== 'teste' && item.origem !== 'disparo_resposta') {
         const abre = proximoHorarioPermitido(p)
         if (abre > Date.now()) { db.prepare('UPDATE fila SET agendado_para = ? WHERE id = ?').run(abre + Math.random() * 600000, item.id); continue }
       }
       if (item.origem !== 'teste' && db.prepare('SELECT 1 FROM bloqueados WHERE telefone = ?').get(item.telefone)) {
-        db.prepare("UPDATE fila SET status = 'bloqueado', erro = 'Cliente pediu para sair' WHERE id = ?").run(item.id); continue
+        db.prepare("UPDATE fila SET status = 'bloqueado', erro = 'Cliente pediu para sair' WHERE id = ?").run(item.id)
+        barramento.emit('fila_fim', { item, status: 'bloqueado' }); continue
       }
       if (item.venda_id && item.origem === 'pix_pendente') {
         const v = db.prepare('SELECT status FROM vendas WHERE id = ?').get(item.venda_id)
@@ -125,7 +142,7 @@ async function girar() {
       if (item.origem === 'abandono' && db.prepare("SELECT 1 FROM vendas WHERE telefone = ? AND (status = 'aprovada' OR status = 'pendente') AND atualizado_em > ?").get(item.telefone, item.criado_em)) {
         db.prepare("UPDATE fila SET status = 'cancelada', erro = 'Cliente voltou e gerou Pix/comprou' WHERE id = ?").run(item.id); continue
       }
-      const escolha = escolherNumero(item.telefone, p)
+      const escolha = escolherNumero(item, p)
       if (!escolha.numero) continue
       ocupado.add(escolha.numero.id)
       db.prepare("UPDATE fila SET status = 'enviando', numero_id = ? WHERE id = ?").run(escolha.numero.id, item.id)
@@ -145,6 +162,7 @@ async function processar(item, numero, p) {
     const [r] = await sock.onWhatsApp(item.telefone).catch(() => [])
     if (!r?.exists) {
       db.prepare("UPDATE fila SET status = 'sem_whatsapp', erro = 'Telefone sem WhatsApp' WHERE id = ?").run(item.id)
+      barramento.emit('fila_fim', { item, status: 'sem_whatsapp', numeroId: numero.id })
       return
     }
     const conv = acharOuCriarConversa(numero.id, { jid: r.jid, lid: r.lid || null, nome: item.nome })
@@ -153,11 +171,13 @@ async function processar(item, numero, p) {
     db.prepare('UPDATE numeros SET falhas_seguidas = 0 WHERE id = ?').run(numero.id)
     if (item.venda_id && item.origem === 'pix_pendente') db.prepare('UPDATE vendas SET cobrado_em = ?, numero_id = ? WHERE id = ?').run(Date.now(), numero.id, item.venda_id)
     avisar('fila', { id: item.id, status: 'enviada' })
+    barramento.emit('fila_fim', { item, status: 'enviada', numeroId: numero.id, conversaId: conv.id })
   } catch (e) {
     const tent = item.tentativas + 1
     const final = tent >= 3
     db.prepare('UPDATE fila SET status = ?, tentativas = ?, erro = ?, agendado_para = ?, numero_id = NULL WHERE id = ?')
       .run(final ? 'erro' : 'pendente', tent, String(e.message || e).slice(0, 200), Date.now() + 120000 * tent, item.id)
+    if (final) barramento.emit('fila_fim', { item, status: 'erro', numeroId: numero.id })
     const falhas = db.prepare('UPDATE numeros SET falhas_seguidas = falhas_seguidas + 1 WHERE id = ? RETURNING falhas_seguidas').get(numero.id).falhas_seguidas
     if (falhas >= p.pausar_apos_falhas) {
       db.prepare('UPDATE numeros SET pausado_ate = ?, motivo_pausa = ?, falhas_seguidas = 0 WHERE id = ?')

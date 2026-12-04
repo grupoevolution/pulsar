@@ -75,7 +75,12 @@ function interpretar(message) {
   if (m.buttonsResponseMessage) return { tipo: 'texto', texto: m.buttonsResponseMessage.selectedDisplayText }
   if (m.templateButtonReplyMessage) return { tipo: 'texto', texto: m.templateButtonReplyMessage.selectedDisplayText }
   if (m.listResponseMessage) return { tipo: 'texto', texto: m.listResponseMessage.title }
-  if (m.interactiveResponseMessage) return { tipo: 'texto', texto: m.interactiveResponseMessage.body?.text || 'Tocou em um botão' }
+  if (m.interactiveResponseMessage) {
+    // botão de resposta rápida: o texto vem no corpo ou no id (que é o próprio texto da opção)
+    let id = ''
+    try { id = JSON.parse(m.interactiveResponseMessage.nativeFlowResponseMessage?.paramsJson || '{}').id || '' } catch {}
+    return { tipo: 'texto', texto: m.interactiveResponseMessage.body?.text || id || 'Tocou em um botão' }
+  }
   if (m.interactiveMessage) return { tipo: 'texto', texto: m.interactiveMessage.body?.text || '[mensagem com botão]' }
   if (m.locationMessage) return { tipo: 'outro', texto: 'Localização enviada' }
   if (m.contactMessage || m.contactsArrayMessage) return { tipo: 'outro', texto: 'Contato enviado' }

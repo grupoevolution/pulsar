@@ -124,6 +124,10 @@ colunaNova('numeros', 'pausado_ate', 'INTEGER')
 colunaNova('numeros', 'motivo_pausa', 'TEXT')
 colunaNova('numeros', 'falhas_seguidas', 'INTEGER NOT NULL DEFAULT 0')
 colunaNova('mensagens', 'fila_id', 'INTEGER')
+colunaNova('numeros', 'disparos', 'INTEGER NOT NULL DEFAULT 0')
+colunaNova('numeros', 'limite_disparo', 'INTEGER NOT NULL DEFAULT 40')
+colunaNova('fila', 'numero_fixo', 'INTEGER')
+colunaNova('fila', 'disparo_contato_id', 'INTEGER')
 db.exec('CREATE INDEX IF NOT EXISTS conversas_tel ON conversas(telefone)')
 
 // Listas de clientes: vendas importadas das planilhas + listas salvas
@@ -151,6 +155,26 @@ CREATE TABLE IF NOT EXISTS lista_contatos (
   PRIMARY KEY (lista_id, telefone)
 );
 CREATE INDEX IF NOT EXISTS vendas_tel ON vendas(telefone);
+
+-- Disparos: campanha para uma lista, com etapas que só avançam quando o cliente responde
+CREATE TABLE IF NOT EXISTS disparos (
+  id INTEGER PRIMARY KEY, nome TEXT NOT NULL, lista_id INTEGER,
+  etapas TEXT NOT NULL,                       -- [{ passos: [...] }, ...]
+  status TEXT NOT NULL DEFAULT 'pausado',      -- rodando | pausado | concluido
+  total INTEGER NOT NULL DEFAULT 0,
+  criado_em INTEGER NOT NULL, iniciado_em INTEGER, concluido_em INTEGER
+);
+CREATE TABLE IF NOT EXISTS disparo_contatos (
+  id INTEGER PRIMARY KEY,
+  disparo_id INTEGER NOT NULL REFERENCES disparos(id) ON DELETE CASCADE,
+  telefone TEXT NOT NULL, ordem INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'aguardando',  -- aguardando | na_fila | enviado | respondeu | concluido | nao | sem_whatsapp | bloqueado | erro
+  etapa INTEGER NOT NULL DEFAULT 0,
+  fila_id INTEGER, numero_id INTEGER, enviado_em INTEGER, respondeu_em INTEGER, resposta TEXT,
+  UNIQUE(disparo_id, telefone)
+);
+CREATE INDEX IF NOT EXISTS dc_fila ON disparo_contatos(disparo_id, status, ordem);
+CREATE INDEX IF NOT EXISTS dc_tel ON disparo_contatos(telefone, status);
 `)
 
 export const agora = () => Date.now()
