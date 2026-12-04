@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07060D">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Pulsar</title>
+<link rel="icon" href="/icone.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="ceu"><div class="nebula n1"></div><div class="nebula n2"></div><div class="nebula n3"></div></div>
+<div class="grao"></div>
+
+<!-- LOGIN -->
+<main id="telaLogin" class="login escondido">
+  <form id="formLogin" class="login-card subir" autocomplete="on">
+    <div class="marca grande" id="marcaLogin"></div>
+    <h1 class="login-titulo">Pulsar</h1>
+    <p class="login-sub">WhatsApp de vendas, num só lugar</p>
+    <label class="campo"><span>Usuário</span><input name="usuario" autocomplete="username" required></label>
+    <label class="campo"><span>Senha</span><input name="senha" type="password" autocomplete="current-password" required></label>
+    <label class="manter"><input type="checkbox" name="manter" checked><span class="caixa"></span>Manter conectado</label>
+    <p class="login-erro" id="loginErro"></p>
+    <button class="btn primario largo" type="submit">Entrar</button>
+  </form>
+</main>
+
+<!-- APP -->
+<div id="app" class="app escondido">
+  <aside class="lateral">
+    <div class="marca-linha"><div class="marca" id="marcaLateral"></div><div><div class="marca-nome">Pulsar</div><div class="marca-sub">WhatsApp de vendas</div></div></div>
+    <nav id="menu" class="menu"></nav>
+    <button class="menu-item sair" id="btnSair"></button>
+  </aside>
+  <main id="pagina" class="pagina"></main>
+  <nav id="menuCelular" class="menu-celular"></nav>
+</div>
+
+<div id="modal" class="modal escondido"><div class="modal-fundo"></div><div class="modal-caixa" id="modalCaixa"></div></div>
+<div id="avisos" class="avisos"></div>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>
