@@ -1,0 +1,376 @@
+// Telas Automações, Resultados e Ajustes
+import { icone } from './icones.js'
+import { $, esc, api, aviso, abrirModal, fecharModal, confirmar, telefoneBonito, hora, corNumero } from './app.js'
+
+const reais = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const pct = (a, b) => (b ? Math.round((a / b) * 100) + '%' : '—')
+const dataHora = (ts) => { const d = new Date(ts); return d.toDateString() === new Date().toDateString() ? horaMin(ts) : `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${horaMin(ts)}` }
+const horaMin = (ts) => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+
+// ===================== AUTOMAÇÕES =====================
+const INFO = {
+  pix_pendente: { nome: 'Pix gerado e não pago', icone: 'pix', cor: '#34D399', desc: 'O cliente gerou o Pix e não pagou. Depois do tempo escolhido, recebe o código com o botão "Copiar". Se pagar antes, não recebe nada.' },
+  aprovada: { nome: 'Compra aprovada', icone: 'aprovado', cor: '#8C7BEF', desc: 'Pagou: recebe na hora a confirmação e o botão para acessar.' },
+  abandono: { nome: 'Carrinho abandonado', icone: 'carrinho', cor: '#F5B766', desc: 'Começou a compra e saiu (só quando o gateway manda o telefone). Se voltar e comprar, a mensagem é cancelada.' },
+  reembolso: { nome: 'Reembolso', icone: 'estorno', cor: '#EF7C99', desc: 'Mensagem quando a compra é reembolsada.' }
+}
+const STATUS_VENDA = { pendente: ['ambar', 'Pix pendente'], aprovada: ['verde', 'Aprovada'], abandono: ['ambar', 'Abandonou'], reembolsada: ['rosa', 'Reembolsada'], cancelada: ['cinza', 'Cancelada'], recusada: ['rosa', 'Recusada'], substituida: ['cinza', 'Gerou outro'] }
+const STATUS_FILA = { pendente: ['ambar', 'Agendada'], enviando: ['violeta', 'Enviando'], enviada: ['verde', 'Enviada'], cancelada: ['cinza', 'Cancelada'], erro: ['rosa', 'Erro'], bloqueado: ['rosa', 'Pediu para sair'], sem_whatsapp: ['cinza', 'Sem WhatsApp'] }
+const ORIGEM = { pix_pendente: 'Pix pendente', aprovada: 'Aprovada', abandono: 'Abandono', reembolso: 'Reembolso', teste: 'Teste' }
+const tag = (mapa, k) => { const [c, t] = mapa[k] || ['cinza', k || '—']; return `<span class="tag ${c}">${esc(t)}</span>` }
+
+let dadosAuto = null
+let abaAuto = 'vendas'
+
+export async function desenharAutomacoes() {
+  const pg = $('#pagina')
+  if (!dadosAuto) pg.innerHTML = `<div class="topo subir"><div><h1>Automações</h1><p>Carregando…</p></div></div>`
+  try { dadosAuto = await api('GET', '/api/automacoes') } catch (e) { return aviso(e.message, 'erro') }
+  const { automacoes, webhooks } = dadosAuto
+  pg.innerHTML = `
+    <div class="topo subir"><div><h1>Automações</h1><p>Mensagens que saem sozinhas a partir dos avisos da Kirvano e da PerfectPay.</p></div>
+      <button class="btn" id="btnSimular">${icone('play')}Simular uma venda</button></div>
+
+    <div class="grade-auto">${automacoes.map((a, i) => {
+      const inf = INFO[a.tipo]
+      return `<div class="auto ${a.ativo ? 'ligada' : ''} subir" style="--d:${0.04 + i * 0.04}s;--cor:${inf.cor}">
+        <div class="auto-topo"><div class="avatar-num">${icone(inf.icone)}</div>
+          <div><div class="auto-titulo">${inf.nome}</div><div class="auto-desc" style="margin-top:2px">${a.atraso_min ? `Espera ${a.atraso_min} min` : 'Envia na hora'}</div></div>
+          <span class="pilula ${a.ativo ? 'conectado' : 'desligado'}"><i></i>${a.ativo ? 'Ligada' : 'Desligada'}</span></div>
+        <div class="auto-desc">${inf.desc}</div>
+        <div class="auto-numeros"><span><b>${a.hoje.enviada || 0}</b>enviadas hoje</span><span><b>${a.hoje.pendente || 0}</b>agendadas</span><span><b>${a.hoje.cancelada || 0}</b>canceladas</span></div>
+        <div class="auto-acoes">
+          <button class="chave-rotulo" data-ligar="${a.tipo}"><span class="chave ${a.ativo ? 'on' : ''}"></span>${a.ativo ? 'Ligada' : 'Desligada'}</button>
+          <span class="espaco"></span>
+          <button class="btn pequeno primario" data-editar="${a.tipo}">${icone('lapis')}Editar</button>
+        </div></div>`
+    }).join('')}</div>
+
+    <div class="secao subir" style="--d:.2s">
+      <div class="secao-titulo">${icone('link')}<h2>Conectar a Kirvano e a PerfectPay</h2></div>
+      <p class="secao-sub">Copie o endereço e cole no cadastro de webhook de cada plataforma. Marque os eventos: <b>venda aprovada</b>, <b>Pix gerado / aguardando pagamento</b>, <b>carrinho abandonado</b> e <b>reembolso</b>. Não precisa passar pela sua área de membros.</p>
+      <div class="url-linha"><b>Kirvano</b><code>${esc(webhooks.kirvano)}</code><button class="btn pequeno" data-copiar="${esc(webhooks.kirvano)}">${icone('copiar')}Copiar</button></div>
+      <div class="url-linha"><b>PerfectPay</b><code>${esc(webhooks.perfectpay)}</code><button class="btn pequeno" data-copiar="${esc(webhooks.perfectpay)}">${icone('copiar')}Copiar</button></div>
+    </div>
+
+    <div class="secao subir" style="--d:.25s">
+      <div class="abas" id="abasAuto">
+        <button class="aba" data-aba="vendas">Últimas vendas</button>
+        <button class="aba" data-aba="fila">Fila de envios</button>
+        <button class="aba" data-aba="avisos">Avisos dos gateways</button>
+      </div>
+      <div id="conteudoAba"></div>
+    </div>`
+
+  pg.querySelectorAll('[data-copiar]').forEach((b) => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copiar); aviso('Endereço copiado') } catch { aviso('Não deu para copiar. Selecione e copie manualmente.', 'erro') }
+  })
+  pg.querySelectorAll('[data-ligar]').forEach((b) => b.onclick = async () => {
+    const a = automacoes.find((x) => x.tipo === b.dataset.ligar)
+    if (!a.ativo && a.tipo === 'aprovada' && a.passos.some((p) => p.tipo === 'link' && !p.url)) {
+      aviso('Antes de ligar, coloque o link de acesso no botão (Editar mensagens)', 'erro'); return editarAutomacao(a)
+    }
+    try { await api('PUT', `/api/automacoes/${a.tipo}`, { ...a, ativo: !a.ativo }); aviso(`${INFO[a.tipo].nome}: ${a.ativo ? 'desligada' : 'ligada'}`); desenharAutomacoes() } catch (e) { aviso(e.message, 'erro') }
+  })
+  pg.querySelectorAll('[data-editar]').forEach((b) => b.onclick = () => editarAutomacao(automacoes.find((x) => x.tipo === b.dataset.editar)))
+  $('#btnSimular').onclick = simularVenda
+  pg.querySelectorAll('[data-aba]').forEach((b) => b.onclick = () => { abaAuto = b.dataset.aba; desenharAba() })
+  desenharAba()
+}
+
+export function atualizarAutomacoesAoVivo() {
+  if (location.hash.includes('automacoes') && $('#conteudoAba')) desenharAba()
+}
+
+async function desenharAba() {
+  document.querySelectorAll('#abasAuto .aba').forEach((b) => b.classList.toggle('ativa', b.dataset.aba === abaAuto))
+  const el = $('#conteudoAba'); if (!el) return
+  try {
+    if (abaAuto === 'vendas') {
+      const vendas = await api('GET', '/api/vendas')
+      el.innerHTML = vendas.length ? `<div class="tabela-wrap"><table class="tabela"><thead><tr><th>Quando</th><th>Cliente</th><th>Produto</th><th class="num">Valor</th><th>Status</th><th>Mensagem</th></tr></thead><tbody>
+        ${vendas.map((v) => `<tr><td>${dataHora(v.atualizado_em)}</td>
+          <td><div>${esc(v.nome || '—')}</div><div style="font-size:11.5px;color:var(--texto-3)">${telefoneBonito(v.telefone) || 'sem telefone'} · ${esc(v.gateway)}</div></td>
+          <td>${esc(v.produto || '—')}</td><td class="num">${v.valor != null ? reais(v.valor) : '—'}</td>
+          <td>${tag(STATUS_VENDA, v.status)} ${v.recuperada ? '<span class="tag verde">Recuperado</span>' : ''}</td>
+          <td>${v.envio_status ? tag(STATUS_FILA, v.envio_status) + (v.envio_status === 'pendente' ? ` <span style="font-size:11.5px;color:var(--texto-3)">às ${horaMin(v.envio_quando)}</span>` : '') : '<span style="color:var(--texto-3)">—</span>'}${v.numero_nome ? `<div style="font-size:11.5px;color:var(--texto-3);margin-top:3px">via ${esc(v.numero_nome)}</div>` : ''}</td></tr>`).join('')}
+        </tbody></table></div>` : `<p class="vazio-mini">Nenhuma venda recebida ainda. Assim que a Kirvano ou a PerfectPay mandar um aviso, ele aparece aqui.</p>`
+    } else if (abaAuto === 'fila') {
+      const f = await api('GET', '/api/fila')
+      const linha = (x, futuro) => `<tr><td>${futuro ? `${dataHora(x.agendado_para)}` : x.enviado_em ? `${dataHora(x.enviado_em)}` : `${dataHora(x.criado_em)}`}</td>
+        <td>${esc(ORIGEM[x.origem] || x.origem)}</td><td>${esc(x.nome || '')} <span style="color:var(--texto-3)">${telefoneBonito(x.telefone)}</span></td>
+        <td>${tag(STATUS_FILA, x.status)}${x.erro ? `<div style="font-size:11.5px;color:var(--texto-3);margin-top:3px">${esc(x.erro)}</div>` : ''}</td><td>${esc(x.numero_nome || '—')}</td>
+        <td>${futuro && x.status === 'pendente' ? `<button class="btn-icone" data-cancelar="${x.id}" title="Cancelar">${icone('fechar')}</button>` : ''}</td></tr>`
+      el.innerHTML = `<p class="secao-sub">Hoje: <b>${f.resumo.enviada || 0}</b> enviadas · <b>${f.resumo.pendente || 0}</b> na fila · <b>${f.resumo.cancelada || 0}</b> canceladas · <b>${f.resumo.erro || 0}</b> com erro. Os envios saem um de cada vez por número, com intervalo variado, só no horário permitido (tela Ajustes).</p>
+        <h3 style="font-size:14px;margin:6px 0 4px">Próximos envios</h3>
+        ${f.proximos.length ? `<div class="tabela-wrap"><table class="tabela"><thead><tr><th>Quando</th><th>Tipo</th><th>Cliente</th><th>Status</th><th>Número</th><th></th></tr></thead><tbody>${f.proximos.map((x) => linha(x, true)).join('')}</tbody></table></div>` : '<p class="vazio-mini">Nada na fila agora.</p>'}
+        <h3 style="font-size:14px;margin:16px 0 4px">Últimos</h3>
+        ${f.recentes.length ? `<div class="tabela-wrap"><table class="tabela"><thead><tr><th>Quando</th><th>Tipo</th><th>Cliente</th><th>Status</th><th>Número</th><th></th></tr></thead><tbody>${f.recentes.map((x) => linha(x, false)).join('')}</tbody></table></div>` : '<p class="vazio-mini">Nenhum envio ainda.</p>'}`
+      el.querySelectorAll('[data-cancelar]').forEach((b) => b.onclick = async () => { await api('POST', `/api/fila/${b.dataset.cancelar}/cancelar`); desenharAba() })
+    } else {
+      const lista = await api('GET', '/api/webhooks')
+      el.innerHTML = lista.length ? `<p class="secao-sub">Tudo que a Kirvano e a PerfectPay mandaram, e o que o Pulsar fez com cada aviso. Toque para ver os dados completos.</p>
+        <div class="tabela-wrap"><table class="tabela"><thead><tr><th>Quando</th><th>Plataforma</th><th>Evento</th><th>O que o Pulsar fez</th></tr></thead><tbody>
+        ${lista.map((w) => `<tr data-webhook="${w.id}" style="cursor:pointer"><td>${dataHora(w.recebido_em)}</td><td>${esc(w.gateway)}</td><td>${esc(w.evento || '—')}</td><td>${esc(w.resultado || '')}</td></tr>`).join('')}
+        </tbody></table></div>` : `<p class="vazio-mini">Nenhum aviso recebido ainda. Depois de colar o endereço na Kirvano/PerfectPay, gere um Pix de teste e ele aparece aqui.</p>`
+      el.querySelectorAll('[data-webhook]').forEach((tr) => tr.onclick = async () => {
+        const w = await api('GET', `/api/webhooks/${tr.dataset.webhook}`)
+        abrirModal(`<h2>Aviso da ${esc(w.gateway)}</h2><p class="sub">${esc(w.resultado || '')}</p><div class="json">${esc(JSON.stringify(w.corpo, null, 2))}</div>
+          <div class="modal-botoes"><button class="btn" id="fJson">Fechar</button></div>`)
+        $('#fJson').onclick = fecharModal
+      })
+    }
+  } catch (e) { el.innerHTML = `<p class="vazio-mini">${esc(e.message)}</p>` }
+}
+
+// ---------- editor de mensagens ----------
+const TIPOS_PASSO = {
+  texto: { nome: 'Texto', icone: 'texto' },
+  pix: { nome: 'Botão copiar Pix', icone: 'pix' },
+  link: { nome: 'Botão de link', icone: 'link' },
+  respostas: { nome: 'Botões de resposta', icone: 'resposta' },
+  imagem: { nome: 'Foto', icone: 'imagem' },
+  video: { nome: 'Vídeo', icone: 'video' },
+  audio: { nome: 'Áudio', icone: 'microfone' },
+  espera: { nome: 'Pausa', icone: 'pausa' }
+}
+const VARIAVEIS = ['{nome}', '{produto}', '{valor}', '{pix}', '{link}', '{email}']
+let campoAtivo = null
+
+export function editorPassos(passos, alvo, aoMudar) {
+  const desenhar = () => {
+    alvo.innerHTML = `
+      <div class="variaveis"><span>Toque para inserir:</span>${VARIAVEIS.map((v) => `<button class="chip" data-var="${v}">${v}</button>`).join('')}
+        <span>· Variações: <code class="chip" style="cursor:default">{Oi|Olá|Opa}</code> sorteia uma</span></div>
+      <div id="listaPassos">${passos.map((p, i) => passoHtml(p, i, passos.length)).join('')}</div>
+      <div class="add-passos">${Object.entries(TIPOS_PASSO).map(([k, t]) => `<button class="btn" data-add="${k}">${icone('mais')}${t.nome}</button>`).join('')}</div>`
+    alvo.querySelectorAll('[data-var]').forEach((b) => b.onclick = (e) => {
+      e.preventDefault()
+      const c = campoAtivo && alvo.contains(campoAtivo) ? campoAtivo : alvo.querySelector('textarea')
+      if (!c) return
+      const ini = c.selectionStart ?? c.value.length
+      c.value = c.value.slice(0, ini) + b.dataset.var + c.value.slice(c.selectionEnd ?? ini)
+      c.dispatchEvent(new Event('input')); c.focus()
+      c.selectionStart = c.selectionEnd = ini + b.dataset.var.length
+    })
+    alvo.querySelectorAll('[data-add]').forEach((b) => b.onclick = (e) => {
+      e.preventDefault()
+      const t = b.dataset.add
+      passos.push(t === 'respostas' ? { tipo: t, texto: '', opcoes: ['Sim', 'Não'] } : t === 'espera' ? { tipo: t, segundos: 10 } : t === 'pix' ? { tipo: t, texto: '', botao: 'Copiar código Pix' } : t === 'link' ? { tipo: t, texto: '', botao: 'Acessar', url: '' } : { tipo: t, texto: '' })
+      desenhar(); aoMudar?.()
+    })
+    alvo.querySelectorAll('[data-i]').forEach((el) => {
+      const i = Number(el.dataset.i), campo = el.dataset.campo
+      el.addEventListener('focus', () => { campoAtivo = el })
+      el.addEventListener('input', () => {
+        if (campo === 'opcoes') passos[i].opcoes = el.value.split('\n').slice(0, 3)
+        else if (campo === 'unica') passos[i].unica = el.checked
+        else passos[i][campo] = el.type === 'number' ? Number(el.value) : el.value
+        aoMudar?.()
+      })
+      if (el.type === 'checkbox') el.addEventListener('change', () => { passos[i].unica = el.checked })
+    })
+    alvo.querySelectorAll('[data-mover]').forEach((b) => b.onclick = (e) => {
+      e.preventDefault()
+      const [i, d] = b.dataset.mover.split(':').map(Number)
+      const j = i + d; if (j < 0 || j >= passos.length) return
+      ;[passos[i], passos[j]] = [passos[j], passos[i]]; desenhar()
+    })
+    alvo.querySelectorAll('[data-tirar]').forEach((b) => b.onclick = (e) => { e.preventDefault(); passos.splice(Number(b.dataset.tirar), 1); desenhar() })
+    alvo.querySelectorAll('[data-arquivo]').forEach((inp) => inp.onchange = async () => {
+      const f = inp.files[0]; if (!f) return
+      const fd = new FormData(); fd.append('arquivo', f)
+      try { const r = await api('POST', '/api/arquivos', fd); passos[Number(inp.dataset.arquivo)].arquivo = r.arquivo; desenhar() } catch (e) { aviso(e.message, 'erro') }
+    })
+  }
+  desenhar()
+}
+
+function passoHtml(p, i, total) {
+  const t = TIPOS_PASSO[p.tipo] || { nome: p.tipo, icone: 'texto' }
+  const area = (ph) => `<textarea data-i="${i}" data-campo="texto" placeholder="${ph}">${esc(p.texto || '')}</textarea>`
+  let corpo = ''
+  if (p.tipo === 'texto') corpo = area('Escreva a mensagem…')
+  if (p.tipo === 'pix') corpo = area('Texto acima do botão (ex.: É só copiar o código e pagar no app do banco)') + `<div class="linha2"><input type="text" data-i="${i}" data-campo="botao" maxlength="25" value="${esc(p.botao || 'Copiar código Pix')}" placeholder="Texto do botão"></div><div class="dica">O botão copia o código Pix da venda ({pix}). Se o gateway não mandar o código, vai um botão com o link de pagamento.</div>`
+  if (p.tipo === 'link') corpo = area('Texto acima do botão') + `<div class="linha2"><input type="text" data-i="${i}" data-campo="botao" maxlength="25" value="${esc(p.botao || '')}" placeholder="Texto do botão (ex.: Acessar agora)"><input type="text" data-i="${i}" data-campo="url" value="${esc(p.url || '')}" placeholder="https://… ou {link}"></div>`
+  if (p.tipo === 'respostas') corpo = area('Pergunta (ex.: Quer que eu te mande o Pix de novo?)') + `<textarea data-i="${i}" data-campo="opcoes" style="min-height:64px;margin-top:8px" placeholder="Uma opção por linha (até 3)">${esc((p.opcoes || []).join('\n'))}</textarea><div class="dica">Cada linha vira um botão. Quando o cliente toca, conta como resposta.</div>`
+  if (['imagem', 'video', 'audio'].includes(p.tipo)) {
+    const url = p.arquivo ? `/midia/${p.arquivo}` : null
+    corpo = `<div class="passo-midia">${url ? (p.tipo === 'imagem' ? `<img src="${url}">` : p.tipo === 'video' ? `<video src="${url}" muted></video>` : `<audio src="${url}" controls style="height:36px"></audio>`) : ''}
+      <label class="btn pequeno">${icone('clipe')}${url ? 'Trocar arquivo' : 'Escolher arquivo'}<input type="file" hidden data-arquivo="${i}" accept="${p.tipo === 'imagem' ? 'image/*' : p.tipo === 'video' ? 'video/*' : 'audio/*'}"></label></div>
+      ${p.tipo !== 'audio' ? `<input type="text" data-i="${i}" data-campo="texto" value="${esc(p.texto || '')}" placeholder="Legenda (opcional)">
+      <label class="manter" style="margin-top:8px"><input type="checkbox" data-i="${i}" data-campo="unica" ${p.unica ? 'checked' : ''}><span class="caixa"></span>Visualização única</label>` : '<div class="dica">O áudio chega como se você tivesse gravado na hora.</div>'}`
+  }
+  if (p.tipo === 'espera') corpo = `<div style="display:flex;align-items:center;gap:10px"><input type="number" min="1" max="600" style="max-width:110px" data-i="${i}" data-campo="segundos" value="${p.segundos || 10}"><span style="color:var(--texto-2);font-size:13px">segundos antes da próxima mensagem</span></div>`
+  return `<div class="passo"><div class="passo-cabeca">${icone(t.icone)}<span>${i + 1}. ${t.nome}</span><span class="espaco"></span>
+    <button class="btn-icone" data-mover="${i}:-1" title="Subir" ${i === 0 ? 'disabled' : ''}>${icone('cima')}</button>
+    <button class="btn-icone" data-mover="${i}:1" title="Descer" ${i === total - 1 ? 'disabled' : ''}>${icone('baixo')}</button>
+    <button class="btn-icone" data-tirar="${i}" title="Remover">${icone('lixo')}</button></div>${corpo}</div>`
+}
+
+function editarAutomacao(a) {
+  const passos = JSON.parse(JSON.stringify(a.passos))
+  const inf = INFO[a.tipo]
+  abrirModal(`<h2>${inf.nome}</h2><p class="sub">${inf.desc}</p>
+    <div class="editor-topo">
+      <label class="campo"><span>Esperar antes de mandar</span><select id="edAtraso">
+        ${[0, 1, 3, 5, 7, 10, 15, 20, 30, 45, 60, 120, 180, 360, 720, 1440].map((m) => `<option value="${m}" ${m === a.atraso_min ? 'selected' : ''}>${m === 0 ? 'Mandar na hora' : m < 60 ? `${m} minutos` : `${m / 60} hora${m > 60 ? 's' : ''}`}</option>`).join('')}
+      </select></label>
+      <label class="manter" style="margin-bottom:12px"><input type="checkbox" id="edAtivo" ${a.ativo ? 'checked' : ''}><span class="caixa"></span>Automação ligada</label>
+    </div>
+    <div id="edPassos"></div>
+    <div class="teste-linha"><input id="edTel" inputmode="tel" placeholder="Seu WhatsApp para testar (DDD + número)" value="${esc(localStorage.getItem('pulsar_tel_teste') || '')}">
+      <button class="btn" id="edTestar">${icone('play')}Testar no meu WhatsApp</button></div>
+    <div class="modal-botoes"><button class="btn" id="edCancelar">Cancelar</button><button class="btn primario" id="edSalvar">Salvar</button></div>`)
+  $('#modalCaixa').classList.add('larga')
+  editorPassos(passos, $('#edPassos'))
+  $('#edCancelar').onclick = fecharModal
+  $('#edTestar').onclick = async () => {
+    const tel = $('#edTel').value
+    localStorage.setItem('pulsar_tel_teste', tel)
+    try { await api('POST', `/api/automacoes/${a.tipo}/teste`, { telefone: tel, passos }); aviso('Teste na fila. Chega em alguns segundos (precisa ter um número conectado).') } catch (e) { aviso(e.message, 'erro') }
+  }
+  $('#edSalvar').onclick = async () => {
+    if ($('#edAtivo').checked && passos.some((p) => p.tipo === 'link' && !String(p.url || '').trim())) return aviso('Coloque o endereço do botão de link', 'erro')
+    try {
+      await api('PUT', `/api/automacoes/${a.tipo}`, { ativo: $('#edAtivo').checked, atraso_min: Number($('#edAtraso').value), passos })
+      fecharModal(); aviso('Automação salva'); desenharAutomacoes()
+    } catch (e) { aviso(e.message, 'erro') }
+  }
+}
+
+function simularVenda() {
+  abrirModal(`<h2>Simular uma venda</h2><p class="sub">Faz de conta que a Kirvano avisou uma venda, para você ver o fluxo de verdade (com o tempo de espera e o rodízio). Nenhum pagamento acontece. O Pix de teste não é válido.</p>
+    <label class="campo"><span>Seu WhatsApp (DDD + número)</span><input id="simTel" inputmode="tel" value="${esc(localStorage.getItem('pulsar_tel_teste') || '')}"></label>
+    <label class="campo"><span>Evento</span><select id="simEv"><option value="pendente">Pix gerado (não pago)</option><option value="aprovada">Compra aprovada</option><option value="abandono">Carrinho abandonado</option><option value="reembolsada">Reembolso</option></select></label>
+    <p class="sub" style="margin:0">Dica: simule "Pix gerado" e, antes do tempo de espera, simule "Compra aprovada" com o mesmo telefone: a cobrança é cancelada sozinha.</p>
+    <div class="modal-botoes"><button class="btn" id="simC">Fechar</button><button class="btn primario" id="simOk">Simular</button></div>`)
+  $('#simC').onclick = fecharModal
+  let ultimaVenda = null
+  $('#simOk').onclick = async () => {
+    const tel = $('#simTel').value; localStorage.setItem('pulsar_tel_teste', tel)
+    const evento = $('#simEv').value
+    try {
+      const r = await api('POST', '/api/automacoes/simular', { telefone: tel, evento, venda_id: evento === 'aprovada' && ultimaVenda ? ultimaVenda.replace('TESTE-', '') : undefined })
+      if (evento === 'pendente') ultimaVenda = r.venda_id
+      aviso(r.resultado); abaAuto = 'vendas'; desenharAba()
+    } catch (e) { aviso(e.message, 'erro') }
+  }
+}
+
+// ===================== RESULTADOS =====================
+let diasRes = 7
+export async function desenharResultados() {
+  const pg = $('#pagina')
+  let r
+  try { r = await api('GET', `/api/resultados?dias=${diasRes}`) } catch (e) { return aviso(e.message, 'erro') }
+  const t = r.total
+  const max = Math.max(1, ...r.por_dia.map((d) => d.enviadas))
+  const rotDia = (k) => { const [, m, d] = k.split('-'); return `${d}/${m}` }
+  pg.innerHTML = `
+    <div class="topo subir"><div><h1>Resultados</h1><p>O que as mensagens automáticas trouxeram de volta.</p></div>
+      <div class="abas" style="margin:0">${[[1, 'Hoje'], [7, '7 dias'], [30, '30 dias']].map(([d, n]) => `<button class="aba ${d === diasRes ? 'ativa' : ''}" data-dias="${d}">${n}</button>`).join('')}</div></div>
+    <div class="resumo cinco subir" style="--d:.05s">
+      <div class="dado destaque" style="--cor:rgba(52,211,153,.3)"><div class="dado-rotulo">${icone('dinheiro')}Valor recuperado</div><div class="dado-valor">${reais(t.valor_recuperado)}</div><div class="dado-sub">${t.recuperados} Pix pagos depois da mensagem</div></div>
+      <div class="dado"><div class="dado-rotulo">${icone('pix')}Recuperação</div><div class="dado-valor">${pct(t.recuperados, t.cobrados)}</div><div class="dado-sub">${t.recuperados} de ${t.cobrados} cobrados</div></div>
+      <div class="dado"><div class="dado-rotulo">${icone('enviar')}Mensagens</div><div class="dado-valor">${t.enviadas}</div><div class="dado-sub">automáticas enviadas</div></div>
+      <div class="dado" style="--cor:rgba(91,192,235,.2)"><div class="dado-rotulo">${icone('resposta')}Responderam</div><div class="dado-valor">${t.respostas}</div><div class="dado-sub">${pct(t.respostas, t.enviadas)} das mensagens</div></div>
+      <div class="dado" style="--cor:rgba(245,183,102,.18)"><div class="dado-rotulo">${icone('aprovado')}Vendas aprovadas</div><div class="dado-valor">${t.aprovadas}</div><div class="dado-sub">${reais(t.valor_aprovado)} · ${t.pix_gerados} Pix gerados</div></div>
+    </div>
+    ${diasRes > 1 ? `<div class="secao subir" style="--d:.1s"><div class="secao-titulo">${icone('grafico')}<h2>Por dia</h2></div>
+      <div class="barras">${r.por_dia.map((d) => `<div class="barra" title="${rotDia(d.dia)}: ${d.enviadas} enviadas, ${d.recuperados} recuperados (${reais(d.valor_recuperado)})">
+        <div class="barra-col"><i class="r" style="height:${(d.recuperados / max) * 100}%"></i><i class="e" style="height:${((d.enviadas - d.recuperados) / max) * 100}%"></i></div>
+        <span>${diasRes > 14 ? rotDia(d.dia).slice(0, 2) : rotDia(d.dia)}</span></div>`).join('')}</div>
+      <div class="legenda"><span><i style="background:var(--violeta)"></i>Mensagens enviadas</span><span><i style="background:var(--verde)"></i>Pix recuperados</span></div></div>` : ''}
+    <div class="secao subir" style="--d:.15s"><div class="secao-titulo">${icone('celular')}<h2>Por número</h2></div>
+      ${r.por_numero.length ? `<div class="tabela-wrap"><table class="tabela"><thead><tr><th>Número</th><th class="num">Enviadas</th><th class="num">Responderam</th><th class="num">Pix cobrados</th><th class="num">Recuperados</th><th class="num">Valor</th></tr></thead><tbody>
+      ${r.por_numero.map((n) => `<tr><td><span class="etiqueta" style="--cor:${corNumero(n.numero_id)}">${esc(n.nome)}</span></td><td class="num">${n.enviadas}</td><td class="num">${n.respostas}</td><td class="num">${n.cobrados}</td><td class="num">${n.recuperados}</td><td class="num">${reais(n.valor_recuperado)}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="vazio-mini">Ainda não há envios automáticos neste período.</p>'}</div>
+    <div class="secao subir" style="--d:.2s"><div class="secao-titulo">${icone('fila')}<h2>Dia a dia</h2></div>
+      <div class="tabela-wrap"><table class="tabela"><thead><tr><th>Dia</th><th class="num">Pix gerados</th><th class="num">Cobrados</th><th class="num">Recuperados</th><th class="num">Valor recuperado</th><th class="num">Mensagens</th><th class="num">Responderam</th></tr></thead><tbody>
+      ${[...r.por_dia].reverse().map((d) => `<tr><td>${rotDia(d.dia)}</td><td class="num">${d.pix_gerados}</td><td class="num">${d.cobrados}</td><td class="num">${d.recuperados}</td><td class="num">${reais(d.valor_recuperado)}</td><td class="num">${d.enviadas}</td><td class="num">${d.respostas}</td></tr>`).join('')}
+      </tbody></table></div></div>`
+  pg.querySelectorAll('[data-dias]').forEach((b) => b.onclick = () => { diasRes = Number(b.dataset.dias); desenharResultados() })
+}
+
+// ===================== AJUSTES =====================
+export async function desenharAjustes() {
+  const pg = $('#pagina')
+  let a, bloq
+  try { [a, bloq] = await Promise.all([api('GET', '/api/ajustes'), api('GET', '/api/bloqueados')]) } catch (e) { return aviso(e.message, 'erro') }
+  const p = a.protecao
+  const num = (k, rot, dica, min, max) => `<label class="campo"><span>${rot}</span><input type="number" name="${k}" min="${min}" max="${max}" value="${p[k]}">${dica ? `<small>${dica}</small>` : ''}</label>`
+  pg.innerHTML = `
+    <div class="topo subir"><div><h1>Ajustes</h1><p>Proteção dos números e lista de quem pediu para sair.</p></div></div>
+    <form class="secao subir" id="fProt" style="--d:.05s">
+      <div class="secao-titulo">${icone('escudo')}<h2>Proteção dos números</h2></div>
+      <p class="secao-sub">Vale para tudo que sai sozinho (automações e, depois, disparos). Mensagens que você manda na Conversa não entram no limite.</p>
+      <div class="form-grade">
+        ${num('hora_inicio', 'Começa a enviar às (hora)', 'Ex.: 8 = 8h da manhã', 0, 23)}
+        ${num('hora_fim', 'Para de enviar às (hora)', 'Ex.: 22 = 10h da noite. Fora desse horário, fica na fila.', 0, 24)}
+        ${num('intervalo_min', 'Intervalo mínimo (segundos)', 'Tempo entre um envio e outro no mesmo número', 5, 600)}
+        ${num('intervalo_max', 'Intervalo máximo (segundos)', 'O sistema sorteia um tempo entre o mínimo e o máximo', 5, 900)}
+        ${num('limite_padrao', 'Limite por número por dia', 'Pode ajustar por número na tela Números', 1, 2000)}
+        ${num('pausar_apos_falhas', 'Pausar após falhas seguidas', 'Se o número começar a falhar, para de usar', 1, 20)}
+        ${num('pausa_minutos', 'Tempo de pausa (minutos)', '', 5, 1440)}
+      </div>
+      <label class="manter" style="margin-top:14px"><input type="checkbox" name="responder_sair" ${p.responder_sair ? 'checked' : ''}><span class="caixa"></span>Responder "Pronto, você não vai mais receber" quando o cliente mandar SAIR ou PARAR</label>
+      <p class="secao-sub" style="margin:12px 0 0">Número novo começa no <b>aquecimento</b>: 20 mensagens automáticas no 1º dia e sobe 15 por dia até chegar no limite. Também simulamos "digitando…" antes de cada mensagem.</p>
+      <div class="modal-botoes"><button class="btn primario">Salvar proteção</button></div>
+    </form>
+    <div class="secao subir" style="--d:.1s">
+      <div class="secao-titulo">${icone('bloquear')}<h2>Lista de bloqueio</h2></div>
+      <p class="secao-sub">Quem mandar <b>SAIR</b>, <b>PARAR</b>, <b>STOP</b> ou <b>CANCELAR</b> entra aqui sozinho e nunca mais recebe mensagem automática. Você também pode adicionar alguém.</p>
+      <form id="fBloq" class="teste-linha" style="border:0;padding:0;margin:0 0 12px"><input name="telefone" inputmode="tel" placeholder="Telefone com DDD"><button class="btn">${icone('mais')}Bloquear</button></form>
+      ${bloq.length ? `<div class="tabela-wrap"><table class="tabela"><thead><tr><th>Telefone</th><th>Motivo</th><th>Desde</th><th></th></tr></thead><tbody>
+      ${bloq.map((b) => `<tr><td>${telefoneBonito(b.telefone)}</td><td>${esc(b.motivo || '')}</td><td>${hora(b.criado_em)}</td><td><button class="btn pequeno" data-desbloq="${b.telefone}">Desbloquear</button></td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="vazio-mini">Ninguém na lista.</p>'}
+    </div>
+    <div class="secao subir" style="--d:.15s">
+      <div class="secao-titulo">${icone('link')}<h2>Endereço dos webhooks</h2></div>
+      <p class="secao-sub">Se achar que alguém descobriu o endereço, gere um novo. Depois cole o novo endereço na Kirvano e na PerfectPay (o antigo para de funcionar).</p>
+      <button class="btn perigo" id="novoSegredo">${icone('recarregar')}Gerar novo endereço</button>
+    </div>`
+  $('#fProt').onsubmit = async (e) => {
+    e.preventDefault()
+    const f = new FormData(e.target)
+    const corpo = Object.fromEntries([...f.entries()].map(([k, v]) => [k, Number(v)]))
+    corpo.responder_sair = f.get('responder_sair') === 'on'
+    try { await api('PUT', '/api/ajustes/protecao', corpo); aviso('Proteção salva') } catch (err) { aviso(err.message, 'erro') }
+  }
+  $('#fBloq').onsubmit = async (e) => {
+    e.preventDefault()
+    try { await api('POST', '/api/bloqueados', { telefone: new FormData(e.target).get('telefone') }); aviso('Bloqueado'); desenharAjustes() } catch (err) { aviso(err.message, 'erro') }
+  }
+  pg.querySelectorAll('[data-desbloq]').forEach((b) => b.onclick = async () => { await api('DELETE', `/api/bloqueados/${b.dataset.desbloq}`); desenharAjustes() })
+  $('#novoSegredo').onclick = async () => {
+    if (!await confirmar('Gerar novo endereço?', 'O endereço atual para de funcionar na hora. Você vai precisar colar o novo na Kirvano e na PerfectPay.', 'Gerar novo')) return
+    await api('POST', '/api/ajustes/novo-segredo'); aviso('Novo endereço gerado. Veja em Automações.')
+  }
+}
+
+// ===================== botão na conversa =====================
+export function modalBotao(conversaId) {
+  abrirModal(`<h2>Mensagem com botão</h2><p class="sub">O cliente vê um botão de verdade no WhatsApp (testado no iPhone e no Android).</p>
+    <label class="campo"><span>Tipo de botão</span><select id="bTipo"><option value="copiar">Copiar código (ex.: Pix)</option><option value="link">Abrir link</option><option value="respostas">Respostas rápidas</option></select></label>
+    <label class="campo"><span>Texto da mensagem</span><textarea id="bTexto" rows="3" placeholder="Ex.: Aqui está o seu Pix:"></textarea></label>
+    <div id="bCampos"></div>
+    <div class="modal-botoes"><button class="btn" id="bC">Cancelar</button><button class="btn primario" id="bOk">Enviar</button></div>`)
+  const campos = () => {
+    const t = $('#bTipo').value
+    $('#bCampos').innerHTML = t === 'respostas'
+      ? `<label class="campo"><span>Opções (uma por linha, até 3)</span><textarea id="bOpcoes" rows="3">Sim\nNão</textarea></label>`
+      : `<label class="campo"><span>Texto do botão</span><input id="bBotao" maxlength="25" value="${t === 'copiar' ? 'Copiar código Pix' : 'Acessar'}"></label>
+         <label class="campo"><span>${t === 'copiar' ? 'Código que será copiado' : 'Link (https://…)'}</span><input id="bValor" placeholder="${t === 'copiar' ? 'Cole o código Pix copia e cola' : 'https://'}"></label>`
+  }
+  campos()
+  $('#bTipo').onchange = campos
+  $('#bC').onclick = fecharModal
+  $('#bOk').onclick = async () => {
+    const tipo = $('#bTipo').value
+    try {
+      await api('POST', `/api/conversas/${conversaId}/botoes`, { tipo, texto: $('#bTexto').value, botao: $('#bBotao')?.value, valor: $('#bValor')?.value, opcoes: $('#bOpcoes')?.value.split('\n') })
+      fecharModal()
+    } catch (e) { aviso(e.message, 'erro') }
+  }
+}

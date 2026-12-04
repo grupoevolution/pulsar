@@ -1,5 +1,6 @@
 // Pulsar — painel (sem framework, leve)
 import { icone, marca } from './icones.js'
+import { desenharAutomacoes, desenharResultados, desenharAjustes, atualizarAutomacoesAoVivo, modalBotao } from './paginas.js'
 
 const $ = (s, el = document) => el.querySelector(s)
 const CORES = ['#8C7BEF', '#34D399', '#F5B766', '#EF7C99', '#5BC0EB', '#C9BBFF', '#FF9F68', '#7EE0C3', '#F472B6', '#A3E635']
@@ -76,6 +77,7 @@ async function api(metodo, url, corpo) {
 // ---------- modal ----------
 function abrirModal(html, aoFechar) {
   $('#modalCaixa').innerHTML = html
+  $('#modalCaixa').classList.remove('larga')
   $('#modal').classList.remove('escondido')
   $('#modal').onclick = (e) => { if (e.target.classList.contains('modal-fundo')) fecharModal() }
   estado.aoFecharModal = aoFechar
@@ -118,13 +120,15 @@ $('#formLogin').addEventListener('submit', async (e) => {
 // ---------- menu ----------
 const PAGINAS = [
   { id: 'conversas', nome: 'Conversas', icone: 'conversas' },
-  { id: 'numeros', nome: 'Números', icone: 'celular' }
+  { id: 'numeros', nome: 'Números', icone: 'celular' },
+  { id: 'automacoes', nome: 'Automações', icone: 'raio' },
+  { id: 'resultados', nome: 'Resultados', icone: 'grafico' },
+  { id: 'ajustes', nome: 'Ajustes', icone: 'engrenagem' }
 ]
 const EM_BREVE = [
-  { nome: 'Automações', icone: 'raio' },
   { nome: 'Listas', icone: 'lista' },
   { nome: 'Disparos', icone: 'disparo' },
-  { nome: 'Resultados', icone: 'grafico' }
+  { nome: 'Palavra-chave', icone: 'resposta' }
 ]
 
 function paginaAtual() {
@@ -169,6 +173,10 @@ function ligarTempoReal() {
     }
     agendarConversas()
   })
+  let timerAuto = null
+  const vivo = () => { clearTimeout(timerAuto); timerAuto = setTimeout(atualizarAutomacoesAoVivo, 600) }
+  fonte.addEventListener('fila', vivo)
+  fonte.addEventListener('venda', vivo)
   fonte.addEventListener('status', (e) => {
     const s = JSON.parse(e.data)
     const m = estado.mensagens.find((x) => x.id === s.id)
@@ -204,6 +212,9 @@ function desenharPagina() {
   $('#pagina').classList.toggle('cheia', p === 'conversas')
   $('#app').classList.remove('em-chat')
   if (p === 'numeros') { desenharNumeros(); carregarNumeros() }
+  else if (p === 'automacoes') desenharAutomacoes()
+  else if (p === 'resultados') desenharResultados()
+  else if (p === 'ajustes') desenharAjustes()
   else desenharConversas()
 }
 
@@ -245,7 +256,9 @@ function cartaoNumero(n, i) {
     <div class="numero-numeros">
       <div class="mini"><b>${n.enviadas_hoje}</b><span>enviadas hoje</span></div>
       <div class="mini"><b>${n.recebidas_hoje}</b><span>recebidas hoje</span></div>
+      <div class="mini" title="Mensagens automáticas hoje / limite de hoje"><b>${n.auto_hoje}<small style="opacity:.6;font-weight:500"> / ${n.limite_hoje}</small></b><span>automáticas${n.aquecimento && n.limite_hoje < n.limite_diario ? ' (aquecendo)' : ''}</span></div>
     </div>
+    ${n.pausado ? `<div class="numero-erro">${icone('pausa')}<span>${esc(n.motivo_pausa || 'Pausado')}. Volta sozinho às ${new Date(n.pausado_ate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.</span><button class="btn pequeno" data-acao="retomar" data-id="${n.id}">Retomar já</button></div>` : ''}
     ${n.erro ? `<div class="numero-erro">${icone('alerta')}<span>${esc(n.erro)}</span></div>` : ''}
     <div class="numero-acoes">
       <button class="chave-rotulo" data-acao="alternar" data-id="${n.id}" title="Ligar/desligar este número"><span class="chave ${ligado ? 'on' : ''}"></span>${ligado ? 'Ligado' : 'Desligado'}</button>
@@ -254,6 +267,7 @@ function cartaoNumero(n, i) {
       ${precisaQr ? `<button class="btn pequeno primario" data-acao="qr" data-id="${n.id}">${icone('qr')}Gerar QR</button>` : ''}
       ${['reconectando', 'desligado'].includes(n.estado) && !precisaQr ? `<button class="btn-icone" data-acao="reconectar" data-id="${n.id}" title="Reconectar">${icone('recarregar')}</button>` : ''}
       <button class="btn-icone" data-acao="renomear" data-id="${n.id}" title="Renomear">${icone('lapis')}</button>
+      <button class="btn-icone" data-acao="limites" data-id="${n.id}" title="Limite diário e aquecimento">${icone('escudo')}</button>
       ${n.estado === 'conectado' ? `<button class="btn-icone" data-acao="sair" data-id="${n.id}" title="Desconectar do WhatsApp">${icone('desligar')}</button>` : ''}
       <button class="btn-icone" data-acao="excluir" data-id="${n.id}" title="Excluir">${icone('lixo')}</button>
     </div>
@@ -271,6 +285,8 @@ async function acaoNumero(acao, id) {
     if (acao === 'verqr') abrirModalQr(id)
     if (acao === 'reconectar') { Object.assign(n, await api('POST', `/api/numeros/${id}/reconectar`)); if (n.estado === 'qr') abrirModalQr(id) }
     if (acao === 'renomear') return renomear(n)
+    if (acao === 'limites') return limitesNumero(n)
+    if (acao === 'retomar') { await api('POST', `/api/numeros/${id}/retomar`); aviso(`${n.nome} voltou para a fila`) }
     if (acao === 'sair') {
       if (!await confirmar('Desconectar número?', `"${n.nome}" sai dos aparelhos conectados do celular. Para voltar, será preciso ler um QR de novo. O número continua normal no celular.`, 'Desconectar')) return
       Object.assign(n, await api('POST', `/api/numeros/${id}/sair`))
@@ -293,6 +309,20 @@ function renomear(n) {
   $('#fRen').onsubmit = async (e) => {
     e.preventDefault()
     try { await api('PATCH', `/api/numeros/${n.id}`, { nome: new FormData(e.target).get('nome') }); fecharModal(); carregarNumeros() } catch (err) { aviso(err.message, 'erro') }
+  }
+}
+
+function limitesNumero(n) {
+  abrirModal(`<h2>Proteção de ${esc(n.nome)}</h2><p class="sub">Quantas mensagens automáticas este número pode mandar por dia. Mensagens que você manda na Conversa não contam.</p>
+    <form id="fLim"><label class="campo"><span>Limite por dia</span><input name="limite" type="number" min="1" max="2000" value="${n.limite_diario || 200}" required></label>
+    <label class="manter"><input type="checkbox" name="aquecimento" ${n.aquecimento ? 'checked' : ''}><span class="caixa"></span>Aquecimento (começa com 20/dia e sobe 15 por dia)</label>
+    <p class="sub" style="margin:10px 0 0">Hoje o limite está em <b>${n.limite_hoje}</b>. Número novo ou que já levou bloqueio: deixe o aquecimento ligado.</p>
+    <div class="modal-botoes"><button type="button" class="btn" id="cLim">Cancelar</button><button class="btn primario">Salvar</button></div></form>`)
+  $('#cLim').onclick = fecharModal
+  $('#fLim').onsubmit = async (e) => {
+    e.preventDefault()
+    const f = new FormData(e.target)
+    try { await api('PATCH', `/api/numeros/${n.id}`, { limite_diario: Number(f.get('limite')), aquecimento: f.get('aquecimento') === 'on' }); fecharModal(); aviso('Salvo'); carregarNumeros() } catch (err) { aviso(err.message, 'erro') }
   }
 }
 
@@ -442,10 +472,19 @@ function desenharChat() {
       <div class="foto">${esc(iniciais(c.nome, c.telefone))}</div>
       <div><div class="chat-nome">${esc(c.nome || telefoneBonito(c.telefone) || 'Contato')}</div>
       <div class="chat-sub">${c.telefone ? telefoneBonito(c.telefone) : ''}<span class="etiqueta">via ${esc(c.numero_nome)}</span>${sock && sock.estado !== 'conectado' ? `<span class="etiqueta" style="--cor:#EF7C99">número ${NOME_ESTADO[sock.estado]?.toLowerCase() || 'offline'}</span>` : ''}</div></div>
+      <div class="chat-acoes">
+        <button class="btn-icone" id="btnBotao" title="Mandar mensagem com botão">${icone('botao')}</button>
+        ${c.telefone ? `<button class="btn-icone" id="btnBloquear" title="Não mandar mais mensagens automáticas">${icone('bloquear')}</button>` : ''}
+      </div>
     </header>
     <div class="mensagens" id="mensagens"></div>
     <div class="compositor" id="compositor"></div>`
   $('#btnVoltar').onclick = fecharConversa
+  $('#btnBotao').onclick = () => modalBotao(c.id)
+  $('#btnBloquear')?.addEventListener('click', async () => {
+    if (!await confirmar('Bloquear envios automáticos?', `${c.nome || telefoneBonito(c.telefone)} não vai mais receber mensagens automáticas (Pix, disparos). Você ainda pode conversar manualmente. Dá para desfazer em Ajustes.`, 'Bloquear')) return
+    try { await api('POST', '/api/bloqueados', { telefone: c.telefone, motivo: 'Bloqueado na conversa' }); aviso('Bloqueado para envios automáticos') } catch (e) { aviso(e.message, 'erro') }
+  })
   desenharCompositor()
   desenharMensagens(true)
 }
@@ -612,6 +651,8 @@ function novaConversa() {
     } catch (err) { aviso(err.message, 'erro') }
   }
 }
+
+export { $, esc, api, aviso, abrirModal, fecharModal, confirmar, telefoneBonito, hora, corNumero }
 
 // ---------- início ----------
 async function iniciarApp() {
