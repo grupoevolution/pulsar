@@ -326,11 +326,13 @@ export async function desenharAjustes() {
       ${bloq.map((b) => `<tr><td>${telefoneBonito(b.telefone)}</td><td>${esc(b.motivo || '')}</td><td>${hora(b.criado_em)}</td><td><button class="btn pequeno" data-desbloq="${b.telefone}">Desbloquear</button></td></tr>`).join('')}
       </tbody></table></div>` : '<p class="vazio-mini">Ninguém na lista.</p>'}
     </div>
+    <div class="secao subir" style="--d:.12s" id="secGoogle"></div>
     <div class="secao subir" style="--d:.15s">
       <div class="secao-titulo">${icone('link')}<h2>Endereço dos webhooks</h2></div>
       <p class="secao-sub">Se achar que alguém descobriu o endereço, gere um novo. Depois cole o novo endereço na Kirvano e na PerfectPay (o antigo para de funcionar).</p>
       <button class="btn perigo" id="novoSegredo">${icone('recarregar')}Gerar novo endereço</button>
     </div>`
+  secaoGoogle($('#secGoogle'))
   $('#fProt').onsubmit = async (e) => {
     e.preventDefault()
     const f = new FormData(e.target)
@@ -713,4 +715,136 @@ async function verRespostas(d, filtro = 'responderam') {
   $('#modalCaixa').classList.add('larga')
   $('#fResp').onclick = fecharModal
   $('#modalCaixa').querySelectorAll('[data-f]').forEach((b) => b.onclick = () => verRespostas(d, b.dataset.f))
+}
+
+// ===================== RESPOSTAS (palavra-chave e saudação) =====================
+let dadosResp = null
+export async function desenharRespostas() {
+  const pg = $('#pagina')
+  try { dadosResp = await api('GET', '/api/respostas') } catch (e) { return aviso(e.message, 'erro') }
+  const { regras } = dadosResp
+  const saud = regras.find((r) => r.tipo === 'saudacao')
+  const palavras = regras.filter((r) => r.tipo === 'palavra')
+  const cartao = (r, i) => `<div class="auto ${r.ativo ? 'ligada' : ''} subir" style="--d:${0.04 + i * 0.03}s;--cor:${r.tipo === 'saudacao' ? '#5BC0EB' : '#8C7BEF'}">
+    <div class="auto-topo"><div class="avatar-num">${icone(r.tipo === 'saudacao' ? 'conversas' : 'resposta')}</div>
+      <div style="min-width:0"><div class="auto-titulo">${esc(r.nome)}</div><div class="auto-desc" style="margin-top:2px">${r.tipo === 'saudacao' ? (r.dias_sem_conversa ? `Contato novo ou ${r.dias_sem_conversa} dias sem conversa` : 'Primeira mensagem de um contato novo') : `Quando tiver: ${esc(r.palavras.slice(0, 4).join(', '))}${r.palavras.length > 4 ? '…' : ''}`}</div></div>
+      <span class="pilula ${r.ativo ? 'conectado' : 'desligado'}"><i></i>${r.ativo ? 'Ligada' : 'Desligada'}</span></div>
+    <div class="auto-numeros"><span><b>${r.usos}</b>vezes respondida</span><span><b>${r.numeros ? r.numeros.length : 'Todos'}</b>${r.numeros ? 'números' : 'os números'}</span>${r.tipo === 'saudacao' ? `<span><b>${r.dias_sem_conversa ? r.dias_sem_conversa + ' dias' : '1 vez'}</b>${r.dias_sem_conversa ? 'sem conversa' : 'por contato'}</span>` : `<span><b>${r.repetir_horas ? r.repetir_horas + ' h' : 'sempre'}</b>${r.repetir_horas ? 'para repetir' : 'responde'}</span>`}</div>
+    <div class="auto-acoes">
+      <button class="chave-rotulo" data-ligar-r="${r.id}"><span class="chave ${r.ativo ? 'on' : ''}"></span>${r.ativo ? 'Ligada' : 'Desligada'}</button>
+      <span class="espaco"></span>
+      <button class="btn pequeno primario" data-editar-r="${r.id}">${icone('lapis')}Editar</button></div></div>`
+  pg.innerHTML = `
+    <div class="topo subir"><div><h1>Respostas</h1><p>O cliente manda uma palavra e recebe a resposta na hora, a qualquer hora, pelo mesmo número.</p></div>
+      <button class="btn primario" id="btnNovaPalavra">${icone('mais')}Nova palavra-chave</button></div>
+    <div class="secao subir" style="--d:.03s"><div class="secao-titulo">${icone('busca')}<h2>Testar</h2></div>
+      <p class="secao-sub">Escreva o que um cliente mandaria e veja qual resposta sai.</p>
+      <div class="teste-linha" style="border:0;padding:0;margin:0"><input id="simTexto" placeholder='Ex.: "não consigo entrar na área de membros"'><button class="btn" id="btnSimTexto">${icone('play')}Testar</button></div>
+      <p class="secao-sub" id="resSimTexto" style="margin:10px 0 0"></p></div>
+    <div class="grade-auto">${[saud, ...palavras].filter(Boolean).map(cartao).join('')}</div>
+    <p class="secao-sub subir" style="--d:.2s;margin-top:4px">Ordem: se a mensagem tiver uma palavra-chave, sai essa resposta. Se não tiver e for a primeira mensagem do contato, sai a saudação. Quem manda "Não" ou "SAIR" nunca recebe resposta automática. Quem está respondendo um disparo segue o disparo.</p>`
+  $('#btnNovaPalavra').onclick = () => editarResposta({ tipo: 'palavra', nome: '', palavras: [], modo: 'contem', passos: [{ tipo: 'texto', texto: '' }], ativo: true, numeros: null, repetir_horas: 24, dias_sem_conversa: 0 })
+  pg.querySelectorAll('[data-editar-r]').forEach((b) => b.onclick = () => editarResposta(regras.find((r) => r.id === Number(b.dataset.editarR))))
+  pg.querySelectorAll('[data-ligar-r]').forEach((b) => b.onclick = async () => {
+    const r = regras.find((x) => x.id === Number(b.dataset.ligarR))
+    if (!r.ativo && r.passos.some((p) => p.tipo === 'link' && !p.url)) { aviso('Antes de ligar, coloque o link no botão', 'erro'); return editarResposta(r) }
+    try { await api('PUT', `/api/respostas/${r.id}`, { ...r, ativo: !r.ativo }); desenharRespostas() } catch (e) { aviso(e.message, 'erro') }
+  })
+  const simular = async () => {
+    const t = $('#simTexto').value.trim(); if (!t) return
+    const r = await api('POST', '/api/respostas/simular', { texto: t })
+    $('#resSimTexto').innerHTML = r.regra ? `Sai a resposta <b>${esc(r.regra)}</b>${r.ativo ? '' : ' (mas ela está desligada)'}.` : 'Nenhuma palavra-chave. Se for a 1ª mensagem do contato, sai a saudação (se ligada).'
+  }
+  $('#btnSimTexto').onclick = simular
+  $('#simTexto').onkeydown = (e) => { if (e.key === 'Enter') simular() }
+}
+
+function editarResposta(r) {
+  const novo = !r.id
+  const passos = JSON.parse(JSON.stringify(r.passos))
+  const numeros = dadosResp.numeros
+  const saud = r.tipo === 'saudacao'
+  abrirModal(`<h2>${novo ? 'Nova palavra-chave' : esc(r.nome)}</h2>
+    <p class="sub">${saud ? 'Sai quando um contato novo manda a primeira mensagem.' : 'Sai quando a mensagem do cliente tiver uma destas palavras (maiúscula e acento não importam).'}</p>
+    ${saud ? '' : `<div class="form-grade">
+      <label class="campo"><span>Nome</span><input id="rNome" maxlength="50" value="${esc(r.nome)}" placeholder="Ex.: Acesso"></label>
+      <label class="campo"><span>Como comparar</span><select id="rModo"><option value="contem" ${r.modo !== 'exata' ? 'selected' : ''}>A mensagem contém a palavra</option><option value="exata" ${r.modo === 'exata' ? 'selected' : ''}>A mensagem é exatamente a palavra</option></select></label></div>
+    <label class="campo"><span>Palavras (separe por vírgula)</span><textarea id="rPalavras" rows="2" placeholder="acesso, link, não consigo entrar">${esc(r.palavras.join(', '))}</textarea></label>`}
+    <div class="form-grade">
+      ${saud ? `<label class="campo"><span>Mandar de novo depois de quantos dias sem conversa</span><input id="rDias" type="number" min="0" max="365" value="${r.dias_sem_conversa}"><small>0 = só na primeira vez que a pessoa fala com o número</small></label>`
+        : `<label class="campo"><span>Não repetir para a mesma pessoa por</span><select id="rRepetir">${[[0, 'Sempre responder'], [1, '1 hora'], [6, '6 horas'], [24, '24 horas'], [72, '3 dias'], [168, '7 dias']].map(([v, t]) => `<option value="${v}" ${v === r.repetir_horas ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`}
+      <label class="campo"><span>Em quais números</span><select id="rNumeros"><option value="">Todos os números</option>${numeros.map((n) => `<option value="${n.id}" ${r.numeros?.length === 1 && r.numeros[0] === n.id ? 'selected' : ''}>Só ${esc(n.nome)}</option>`).join('')}</select></label>
+    </div>
+    <label class="manter" style="margin-bottom:12px"><input type="checkbox" id="rAtivo" ${r.ativo ? 'checked' : ''}><span class="caixa"></span>Ligada</label>
+    <div id="rPassos"></div>
+    <div class="teste-linha"><input id="rTel" inputmode="tel" placeholder="Seu WhatsApp para testar (DDD + número)" value="${esc(localStorage.getItem('pulsar_tel_teste') || '')}"><button class="btn" id="rTestar">${icone('play')}Testar no meu WhatsApp</button></div>
+    <div class="modal-botoes">${novo || saud ? '' : `<button class="btn perigo" id="rApagar" style="margin-right:auto">${icone('lixo')}Apagar</button>`}<button class="btn" id="rCancelar">Cancelar</button><button class="btn primario" id="rSalvar">Salvar</button></div>`)
+  $('#modalCaixa').classList.add('larga')
+  editorPassos(passos, $('#rPassos'), null, ['{nome}', '{produto}', '{email}'])
+  $('#rCancelar').onclick = fecharModal
+  $('#rTestar').onclick = async () => {
+    const tel = $('#rTel').value; localStorage.setItem('pulsar_tel_teste', tel)
+    try { await api('POST', '/api/respostas/teste', { telefone: tel, passos }); aviso('Teste na fila. Chega em alguns segundos.') } catch (e) { aviso(e.message, 'erro') }
+  }
+  $('#rApagar')?.addEventListener('click', async () => {
+    if (!await confirmar('Apagar palavra-chave?', `"${r.nome}" deixa de responder.`, 'Apagar')) return
+    await api('DELETE', `/api/respostas/${r.id}`); desenharRespostas()
+  })
+  $('#rSalvar').onclick = async () => {
+    const corpo = {
+      nome: saud ? r.nome : $('#rNome').value, palavras: saud ? [] : $('#rPalavras').value.split(','), modo: saud ? 'contem' : $('#rModo').value,
+      passos, ativo: $('#rAtivo').checked, numeros: $('#rNumeros').value ? [Number($('#rNumeros').value)] : null,
+      repetir_horas: saud ? 0 : Number($('#rRepetir').value), dias_sem_conversa: saud ? Number($('#rDias').value) : 0
+    }
+    try { await api(novo ? 'POST' : 'PUT', novo ? '/api/respostas' : `/api/respostas/${r.id}`, corpo); fecharModal(); aviso('Resposta salva'); desenharRespostas() } catch (e) { aviso(e.message, 'erro') }
+  }
+}
+
+// ===================== GOOGLE CONTATOS (dentro de Ajustes) =====================
+export async function secaoGoogle(alvo) {
+  let g
+  try { g = await api('GET', '/api/google') } catch (e) { alvo.innerHTML = ''; return }
+  const n = (x) => Number(x || 0).toLocaleString('pt-BR')
+  const params = new URLSearchParams(location.hash.split('?')[1] || '')
+  if (params.get('google')) {
+    const st = params.get('google')
+    aviso(st === 'ok' ? 'Conta Google conectada' : st === 'cancelado' ? 'Conexão com o Google cancelada' : 'Erro do Google: ' + (params.get('msg') || ''), st === 'ok' ? 'ok' : 'erro')
+    history.replaceState(null, '', '#/ajustes')
+  }
+  alvo.innerHTML = `<div class="secao-titulo">${icone('usuario')}<h2>Google Contatos</h2>${g.conectado ? `<span class="espaco"></span><span class="pilula conectado"><i></i>Conectado</span>` : ''}</div>
+    ${!g.configurado ? `
+      <p class="secao-sub">Salva sozinho no seu Google Contatos (marcador "Pulsar") quem responde "Sim" no disparo e quem manda mensagem. Precisa de uma chave do Google, criada uma vez no Google Cloud. Cole aqui o <b>ID do cliente</b> e a <b>chave secreta</b>.</p>
+      <div class="url-linha"><b>Endereço de retorno</b><code>${esc(g.redirect_uri)}</code><button class="btn pequeno" data-copiar-g="${esc(g.redirect_uri)}">${icone('copiar')}Copiar</button></div>
+      <form id="fGoogle" class="form-grade" style="margin-top:12px">
+        <label class="campo"><span>ID do cliente</span><input name="client_id" autocomplete="off" placeholder="....apps.googleusercontent.com"></label>
+        <label class="campo"><span>Chave secreta do cliente</span><input name="client_secret" type="password" autocomplete="off"></label>
+        <div class="modal-botoes" style="grid-column:1/-1;margin:0"><button class="btn primario">Salvar chave</button></div></form>`
+    : !g.conectado ? `
+      <p class="secao-sub">Chave salva. Agora conecte a conta Google onde os contatos vão ficar (faça login e permita "contatos").${g.erro ? `<br><span style="color:var(--rosa)">${esc(g.erro)}</span>` : ''}</p>
+      <div class="modal-botoes" style="justify-content:flex-start"><a class="btn primario" href="/api/google/conectar">${icone('link')}Conectar conta Google</a><button class="btn" id="gTrocar">Trocar chave</button></div>`
+    : `
+      <p class="secao-sub">Salvando em <b>${esc(g.email || 'sua conta Google')}</b>, no marcador "Pulsar".${g.erro ? `<br><span style="color:var(--rosa)">Último erro: ${esc(g.erro)}</span>` : ''}</p>
+      <div class="resultado-import" style="max-width:520px"><div class="mini"><b>${n(g.salvos)}</b><span>salvos (de ${n(g.limite)})</span></div><div class="mini"><b>${n(g.pendentes)}</b><span>na fila</span></div><div class="mini"><b>${n(g.erros)}</b><span>com erro</span></div></div>
+      ${g.salvos > g.limite * 0.9 ? `<p class="secao-sub" style="color:var(--ambar)">Perto do limite de ${n(g.limite)} contatos do Google. Depois disso, conecte outra conta Google.</p>` : ''}
+      <label class="manter"><input type="checkbox" id="gAtivo" ${g.ativo ? 'checked' : ''}><span class="caixa"></span>Salvar contatos automaticamente</label>
+      <label class="manter"><input type="checkbox" id="gDisparo" ${g.salvar_disparo ? 'checked' : ''}><span class="caixa"></span>Quem responde o disparo (menos "Não")</label>
+      <label class="manter"><input type="checkbox" id="gResposta" ${g.salvar_resposta ? 'checked' : ''}><span class="caixa"></span>Quem manda qualquer mensagem (menos SAIR)</label>
+      <div class="modal-botoes" style="justify-content:flex-start;flex-wrap:wrap">
+        <button class="btn" id="gAntigas">${icone('fila')}Salvar também quem já conversou</button>
+        ${g.erros ? `<button class="btn" id="gRepetir">${icone('recarregar')}Tentar os erros de novo</button>` : ''}
+        <button class="btn perigo" id="gSair">${icone('desligar')}Desconectar</button></div>`}`
+  alvo.querySelectorAll('[data-copiar-g]').forEach((b) => b.onclick = async () => { await navigator.clipboard.writeText(b.dataset.copiarG).catch(() => {}); aviso('Copiado') })
+  $('#fGoogle')?.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    try { await api('PUT', '/api/google/credenciais', Object.fromEntries(new FormData(e.target))); aviso('Chave salva'); secaoGoogle(alvo) } catch (err) { aviso(err.message, 'erro') }
+  })
+  $('#gTrocar')?.addEventListener('click', async () => { await api('DELETE', '/api/google/credenciais'); secaoGoogle(alvo) })
+  const opcoes = async () => { try { await api('PUT', '/api/google/opcoes', { ativo: $('#gAtivo').checked, salvar_disparo: $('#gDisparo').checked, salvar_resposta: $('#gResposta').checked }); aviso('Salvo') } catch (e) { aviso(e.message, 'erro') } }
+  ;['#gAtivo', '#gDisparo', '#gResposta'].forEach((s) => $(s)?.addEventListener('change', opcoes))
+  $('#gAntigas')?.addEventListener('click', async () => { const r = await api('POST', '/api/google/antigas'); aviso(`${n(r.marcados)} contatos entraram na fila do Google`); secaoGoogle(alvo) })
+  $('#gRepetir')?.addEventListener('click', async () => { await api('POST', '/api/google/repetir'); secaoGoogle(alvo) })
+  $('#gSair')?.addEventListener('click', async () => {
+    if (!await confirmar('Desconectar o Google?', 'O Pulsar para de salvar contatos. Os que já foram salvos continuam no seu Google Contatos.', 'Desconectar')) return
+    await api('POST', '/api/google/desconectar'); secaoGoogle(alvo)
+  })
 }

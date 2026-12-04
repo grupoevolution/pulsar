@@ -1,6 +1,6 @@
 // Pulsar — painel (sem framework, leve)
 import { icone, marca } from './icones.js'
-import { desenharDisparos, atualizarDisparosAoVivo, desenharListas, desenharAutomacoes, desenharResultados, desenharAjustes, atualizarAutomacoesAoVivo, modalBotao } from './paginas.js'
+import { desenharRespostas, desenharDisparos, atualizarDisparosAoVivo, desenharListas, desenharAutomacoes, desenharResultados, desenharAjustes, atualizarAutomacoesAoVivo, modalBotao } from './paginas.js'
 
 const $ = (s, el = document) => el.querySelector(s)
 const CORES = ['#8C7BEF', '#34D399', '#F5B766', '#EF7C99', '#5BC0EB', '#C9BBFF', '#FF9F68', '#7EE0C3', '#F472B6', '#A3E635']
@@ -124,15 +124,15 @@ const PAGINAS = [
   { id: 'automacoes', nome: 'Automações', icone: 'raio' },
   { id: 'listas', nome: 'Listas', icone: 'lista' },
   { id: 'disparos', nome: 'Disparos', icone: 'disparo' },
+  { id: 'respostas', nome: 'Respostas', icone: 'resposta' },
   { id: 'resultados', nome: 'Resultados', icone: 'grafico' },
   { id: 'ajustes', nome: 'Ajustes', icone: 'engrenagem' }
 ]
 const EM_BREVE = [
-  { nome: 'Palavra-chave', icone: 'resposta' }
 ]
 
 function paginaAtual() {
-  const h = location.hash.replace('#/', '')
+  const h = location.hash.replace('#/', '').split('?')[0]
   return PAGINAS.some((p) => p.id === h) ? h : 'conversas'
 }
 
@@ -141,7 +141,7 @@ function desenharMenu() {
   const naoLidas = estado.conversas.reduce((s, c) => s + (c.nao_lidas ? 1 : 0), 0)
   const item = (p) => `<a href="#/${p.id}" class="menu-item ${p.id === atual ? 'ativo' : ''}">${icone(p.icone)}<span>${p.nome}</span>${p.id === 'conversas' && naoLidas ? `<span class="contador">${naoLidas}</span>` : ''}</a>`
   $('#menu').innerHTML = PAGINAS.map(item).join('')
-    + '<div class="menu-titulo">Em breve</div>'
+    + (EM_BREVE.length ? '<div class="menu-titulo">Em breve</div>' : '')
     + EM_BREVE.map((p) => `<div class="menu-item breve">${icone(p.icone)}<span>${p.nome}</span></div>`).join('')
   const principais = ['conversas', 'numeros', 'disparos', 'automacoes']
   const outras = PAGINAS.filter((p) => !principais.includes(p.id))
@@ -224,6 +224,7 @@ function desenharPagina() {
   else if (p === 'automacoes') desenharAutomacoes()
   else if (p === 'listas') desenharListas()
   else if (p === 'disparos') desenharDisparos()
+  else if (p === 'respostas') desenharRespostas()
   else if (p === 'resultados') desenharResultados()
   else if (p === 'ajustes') desenharAjustes()
   else desenharConversas()
