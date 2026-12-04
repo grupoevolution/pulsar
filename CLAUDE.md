@@ -72,6 +72,8 @@ npm run dev        # http://localhost:3000
 Sem `PAINEL_SENHA`, o sistema cria uma senha temporária em `data/.senha-temporaria` (e mostra no log). Usuário padrão: `admin`.
 
 ## EasyPanel (deploy)
+- Painel do EasyPanel: http://46.202.150.129:3000 (projeto `iago`, serviço `pulsar`). Endereço do Pulsar: https://iago-pulsar.jq3pgw.easypanel.host
+- Deploy é manual (botão Implantar); "Deploy Automático" está desligado.
 - Serviço tipo **App**, fonte GitHub `grupoevolution/pulsar`, branch `main`, build por **Dockerfile**.
 - Porta do container: **3000**.
 - Volume (Mounts → Volume): nome `pulsar-data`, caminho **`/app/data`**. Sem isso, toda atualização desconecta os números e apaga as conversas.
