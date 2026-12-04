@@ -25,7 +25,8 @@ Sistema de WhatsApp para vendas de produtos digitais (Kirvano e PerfectPay). Fei
 | 2026-12-04 | Banco: **SQLite** (arquivo no volume) | Leve, sem serviço extra. |
 | 2026-12-04 | Painel sem framework (HTML + CSS + JS puro, sem build) | Leve e simples de manter. |
 | 2026-12-04 | **Falha de segurança no Baileys rc.9** (GHSA-qvv5-jq5g-4cgg, crítica: mensagens falsificadas). Paliativo aplicado: ignorar `messages.upsert` com `requestId` e `shouldSyncHistoryMessage: () => false` | Corrigida só a partir da 7.0.0-rc12 / 7.0.0. **PENDENTE: testar 7.0.x (conexão estável por vários minutos + botões iPhone/Android) e trocar.** |
-| 2026-12-04 | Aviso de domínio novo para ~100 mil compradores antigos: sugerido 1º redirecionar o domínio antigo, 2º SMS, 3º WhatsApp com chips separados, recentes primeiro, 1ª mensagem com botões e link só para quem responder. API oficial da Meta não serve (proíbe produto adulto). | Ele levou muitos bloqueios mandando direto pelo WhatsApp. Aguardando decisão dele. |
+| 2026-12-04 | Aviso de domínio novo para ~100 mil compradores antigos: sugerido 1º redirecionar o domínio antigo, 2º SMS, 3º WhatsApp com chips separados, recentes primeiro, 1ª mensagem com botões e link só para quem responder. API oficial da Meta não serve (proíbe produto adulto). | Ele levou muitos bloqueios mandando direto pelo WhatsApp. Ele não tem mais o domínio antigo → vai pelo Disparos (chips separados). |
+| 2026-12-04 | Chips: desaconselhado comprar número "pronto" no Telegram (CPF de terceiros, dono pode recuperar o número, já vêm marcados). Sugerido chip pré-pago de operadora no CPF/CNPJ dele. | Segurança e legalidade. |
 | 2026-12-04 | Status (stories): **desligado de fábrica** | No sistema antigo derrubou números. Testar com 1 número e mostrar o risco antes. NÃO testar no número principal dele. |
 
 ## Estado atual (o que já existe)
@@ -45,6 +46,8 @@ Sistema de WhatsApp para vendas de produtos digitais (Kirvano e PerfectPay). Fei
 - **Fila + rodízio + proteção** (`src/fila.js`, roda a cada 3 s): cliente fica no número que já conversou; senão vai pro menos usado. Intervalo sorteado 20–55 s por número, horário 8h–22h, limite diário por número com aquecimento (20 + 15/dia), "digitando…", pausa automática após 3 falhas, lista de bloqueio (SAIR/PARAR/STOP/CANCELAR responde e bloqueia). Tudo ajustável na tela Ajustes; limite por número no ícone de escudo do cartão.
 - **Resultados**: valor recuperado, % de recuperação, mensagens, respostas (cliente escreveu em até 48 h), vendas aprovadas; por dia e por número.
 - **Listas** (`src/planilhas.js`, `src/rotas/listas.js`): importa o relatório de vendas da Kirvano (CSV `;` em Windows-1252) e da PerfectPay (.xlsx, lido sem biblioteca: zip + XML) ou qualquer planilha com Nome/Telefone. Vendas vão para a tabela `historico` (sem repetir: gateway + código). Clientes = vendas importadas + vendas dos webhooks, agrupadas por telefone (`chaveTelefone`: celular sem o 9 ganha o 9, para juntar o mesmo cliente). Filtros: compraram / 2+ compras / não pagaram / reembolsaram, produto, plataforma, período, gasto mínimo, busca; ordenar; salvar como lista (lista fixa em `lista_contatos`); exportar CSV para Excel; desfazer importação. Testado com 100 mil vendas (importa em ~1 s, filtra em ~0,3 s).
+- **Disparos** (`src/disparos.js`, `src/rotas/disparos.js`): campanha para uma lista salva, com até 4 etapas. Etapa 1 vai para todos (padrão: aviso de domínio novo com botões [Sim, quero] [Não], sem link); a etapa seguinte só vai para quem responder, pelo mesmo número (`numero_fixo` na fila, origem `disparo_resposta`, fura o horário e o limite). "Não"/SAIR para. Quem comprou mais recente recebe primeiro. O alimentador (a cada 10 s) põe só ~2 contatos por chip na fila. Só disparam os números marcados "Usar em disparos" (cartão do número → escudo, ou "Escolher chips"), cada um com `limite_disparo` próprio (padrão 40/dia, e nunca acima do aquecimento). Pausar devolve à espera quem ainda não recebeu. Fila avisa o fim de cada envio pelo evento `fila_fim` no `barramento`.
+- **Menu no celular**: Conversas, Números, Disparos, Automações + "Mais" (Listas, Resultados, Ajustes).
 - **Conversa**: botão para mandar mensagem com botão (copiar código / link / respostas) e bloquear o cliente para envios automáticos.
 - Tempo real no painel via SSE (`/api/stream`).
 - Grupos, status e canais são ignorados.
@@ -53,7 +56,7 @@ Sistema de WhatsApp para vendas de produtos digitais (Kirvano e PerfectPay). Fei
 ## Próximos passos (ordem combinada)
 1. ~~Webhooks, rodízio, proteção, resultados~~ (feito 2026-12-04). Falta: confirmar com um webhook real da Kirvano e da PerfectPay (ver aba "Avisos dos gateways").
 4. ~~Listas~~ (feito 2026-12-04).
-5. Disparos e funis (continua só quando o cliente responde).
+5. ~~Disparos~~ (feito 2026-12-04). Falta testar com chip real: botão de resposta "Sim" chegando como texto (lido de `interactiveResponseMessage` body ou `paramsJson.id`).
 6. Palavra-chave / saudação.
 7. Status e salvar contatos (Google Contacts).
 8. Trocar Baileys para 7.0.x (falha de segurança) testando dentro do Pulsar.
@@ -68,6 +71,8 @@ src/automacoes.js        leitura dos webhooks Kirvano/PerfectPay e regras de cad
 src/fila.js              fila de envios, rodízio, limites, pausa automática
 src/planilhas.js         leitura das planilhas (CSV/Excel) da Kirvano, PerfectPay ou manual
 src/rotas/listas.js      API de contatos, listas, importar e exportar
+src/disparos.js          motor dos disparos (alimentador, respostas, etapas)
+src/rotas/disparos.js    API de disparos
 src/rotas/automacoes.js  API de automações, webhooks, fila, ajustes, bloqueio, resultados
 src/auth.js              login único
 src/eventos.js           tempo real (SSE)
