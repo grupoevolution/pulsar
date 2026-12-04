@@ -6,7 +6,7 @@ import { spawn } from 'child_process'
 import { downloadMediaMessage, jidNormalizedUser, delay, generateWAMessageFromContent } from 'baileys'
 import { db } from '../db.js'
 import { PASTA_MIDIA } from '../config.js'
-import { avisar } from '../eventos.js'
+import { avisar, barramento } from '../eventos.js'
 
 const conteudos = new Map() // cache curto do que enviamos (o WhatsApp às vezes pede reenvio)
 
@@ -132,7 +132,9 @@ export async function salvarRecebida(numeroId, sock, m) {
     nome = CASE WHEN ? IS NOT NULL THEN ? ELSE nome END WHERE id = ?`)
     .run(resumoTexto(info.tipo, info.texto), ts, deMim ? 0 : 1, deMim ? null : m.pushName || null, deMim ? null : m.pushName || null, conv.id)
 
-  avisar('mensagem', { conversa_id: conv.id, numero_id: numeroId, mensagem: db.prepare('SELECT * FROM mensagens WHERE id = ?').get(r.lastInsertRowid) })
+  const salva = db.prepare('SELECT * FROM mensagens WHERE id = ?').get(r.lastInsertRowid)
+  avisar('mensagem', { conversa_id: conv.id, numero_id: numeroId, mensagem: salva })
+  if (!deMim) barramento.emit('recebida', { numeroId, sock, conversa: db.prepare('SELECT * FROM conversas WHERE id = ?').get(conv.id), mensagem: salva })
 }
 
 export function atualizarStatus(numeroId, waId, status) {
@@ -154,23 +156,23 @@ async function simularDigitando(sock, jid, ms, tipo = 'composing') {
   } catch {}
 }
 
-function registrarEnviada(conv, numeroId, enviada, { tipo, texto, midia, mime, origem }) {
+function registrarEnviada(conv, numeroId, enviada, { tipo, texto, midia, mime, origem, filaId }) {
   const ts = Date.now()
-  const r = db.prepare(`INSERT OR IGNORE INTO mensagens (conversa_id, numero_id, wa_id, chave, de_mim, origem, tipo, texto, midia, mime, status, criado_em)
-    VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, 1, ?)`)
-    .run(conv.id, numeroId, enviada.key.id, JSON.stringify(enviada.key), origem, tipo, texto || null, midia || null, mime || null, ts)
+  const r = db.prepare(`INSERT OR IGNORE INTO mensagens (conversa_id, numero_id, wa_id, chave, de_mim, origem, tipo, texto, midia, mime, status, criado_em, fila_id)
+    VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, 1, ?, ?)`)
+    .run(conv.id, numeroId, enviada.key.id, JSON.stringify(enviada.key), origem, tipo, texto || null, midia || null, mime || null, ts, filaId || null)
   db.prepare('UPDATE conversas SET ultima_msg = ?, ultima_em = ? WHERE id = ?').run(resumoTexto(tipo, texto), ts, conv.id)
   const msg = db.prepare('SELECT * FROM mensagens WHERE id = ?').get(r.lastInsertRowid)
   avisar('mensagem', { conversa_id: conv.id, numero_id: numeroId, mensagem: msg })
   return msg
 }
 
-export async function enviarTexto(sock, conv, texto, origem = 'painel') {
+export async function enviarTexto(sock, conv, texto, origem = 'painel', filaId = null) {
   const ms = Math.min(4500, 900 + texto.length * 35) + Math.random() * 600
   await simularDigitando(sock, conv.jid, ms)
   const enviada = await sock.sendMessage(conv.jid, { text: texto })
   lembrar(conv.numero_id, enviada.key.id, enviada.message)
-  return registrarEnviada(conv, conv.numero_id, enviada, { tipo: 'texto', texto, origem })
+  return registrarEnviada(conv, conv.numero_id, enviada, { tipo: 'texto', texto, origem, filaId })
 }
 
 // Converte qualquer áudio para o formato de "áudio gravado" do WhatsApp (ogg/opus)
@@ -186,7 +188,7 @@ function paraOggOpus(buffer) {
   })
 }
 
-export async function enviarMidia(sock, conv, { buffer, mime, nomeArquivo, legenda, visualizacaoUnica }, origem = 'painel') {
+export async function enviarMidia(sock, conv, { buffer, mime, nomeArquivo, legenda, visualizacaoUnica }, origem = 'painel', filaId = null) {
   let conteudo, tipo
   if (mime.startsWith('image/')) {
     tipo = 'imagem'; conteudo = { image: buffer, caption: legenda || undefined, viewOnce: !!visualizacaoUnica }
@@ -194,7 +196,7 @@ export async function enviarMidia(sock, conv, { buffer, mime, nomeArquivo, legen
     tipo = 'video'; conteudo = { video: buffer, caption: legenda || undefined, viewOnce: !!visualizacaoUnica }
   } else if (mime.startsWith('audio/')) {
     tipo = 'audio'
-    buffer = await paraOggOpus(buffer)
+    if (!/ogg/.test(mime)) buffer = await paraOggOpus(buffer)
     mime = 'audio/ogg; codecs=opus'
     conteudo = { audio: buffer, mimetype: mime, ptt: true }
   } else {
@@ -204,12 +206,12 @@ export async function enviarMidia(sock, conv, { buffer, mime, nomeArquivo, legen
   const enviada = await sock.sendMessage(conv.jid, conteudo)
   lembrar(conv.numero_id, enviada.key.id, enviada.message)
   const midia = guardarArquivo(conv.numero_id, buffer, mime)
-  return registrarEnviada(conv, conv.numero_id, enviada, { tipo, texto: tipo === 'documento' ? nomeArquivo : legenda, midia, mime, origem })
+  return registrarEnviada(conv, conv.numero_id, enviada, { tipo, texto: tipo === 'documento' ? nomeArquivo : legenda, midia, mime, origem, filaId })
 }
 
 // Botões (formato "embrulhado", o que funcionou no iPhone e no Android no nosso teste).
 // botoes: [{ tipo: 'copiar', texto, codigo } | { tipo: 'link', texto, url } | { tipo: 'resposta', texto, id }]
-export async function enviarBotoes(sock, conv, { corpo, rodape, botoes }, origem = 'automatico') {
+export async function enviarBotoes(sock, conv, { corpo, rodape, botoes }, origem = 'automatico', filaId = null) {
   const buttons = botoes.map((b) => {
     if (b.tipo === 'copiar') return { name: 'cta_copy', buttonParamsJson: JSON.stringify({ display_text: b.texto, copy_code: b.codigo }) }
     if (b.tipo === 'link') return { name: 'cta_url', buttonParamsJson: JSON.stringify({ display_text: b.texto, url: b.url, merchant_url: b.url }) }
@@ -229,7 +231,7 @@ export async function enviarBotoes(sock, conv, { corpo, rodape, botoes }, origem
     messageId: msg.key.id,
     additionalNodes: [{ tag: 'biz', attrs: {}, content: [{ tag: 'interactive', attrs: { type: 'native_flow', v: '1' }, content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }] }] }]
   })
-  return registrarEnviada(conv, conv.numero_id, msg, { tipo: 'texto', texto: corpo, origem })
+  return registrarEnviada(conv, conv.numero_id, msg, { tipo: 'texto', texto: corpo + '\n' + botoes.map((b) => `[${b.texto}]`).join(' '), origem, filaId })
 }
 
 // Confirma leitura (dois tracinhos azuis) quando você abre a conversa no painel

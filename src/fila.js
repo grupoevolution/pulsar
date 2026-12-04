@@ -1,0 +1,175 @@
+// Fila de envios automáticos: rodízio entre os números + proteção contra bloqueio.
+//
+// Exemplo: 100 Pix no dia com 5 números conectados -> cada número manda ~20,
+// um de cada vez, com 20–55 s de intervalo, só entre 8h e 22h.
+// Cliente que já conversou com um número continua sempre nele.
+import fs from 'fs'
+import path from 'path'
+import { delay } from 'baileys'
+import { db, inicioDoDia } from './db.js'
+import { PASTA_MIDIA } from './config.js'
+import { avisar } from './eventos.js'
+import { lerAjustes, preencher, aleatorio, proximoHorarioPermitido, normalizarTelefone } from './util.js'
+import * as wa from './wa/gerenciador.js'
+import { enviarTexto, enviarBotoes, enviarMidia, acharOuCriarConversa } from './wa/mensagens.js'
+
+const ocupado = new Set()   // números enviando agora
+const livreEm = new Map()   // número -> quando pode mandar o próximo (intervalo variado)
+let girando = false
+
+// ---------- colocar na fila ----------
+export function enfileirar({ origem, telefone, nome, passos, vars = {}, quando = Date.now(), prioridade = 5, vendaId = null }) {
+  const tel = normalizarTelefone(telefone)
+  if (!tel) return null
+  const r = db.prepare(`INSERT INTO fila (origem, venda_id, telefone, nome, passos, vars, agendado_para, prioridade, criado_em)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(origem, vendaId, tel, nome || null, JSON.stringify(passos), JSON.stringify(vars), quando, prioridade, Date.now())
+  avisar('fila', { id: Number(r.lastInsertRowid) })
+  return Number(r.lastInsertRowid)
+}
+
+export function cancelarDaVenda(vendaId, origens) {
+  const marcas = origens.map(() => '?').join(',')
+  db.prepare(`UPDATE fila SET status = 'cancelada', erro = 'Cliente já pagou / mudou de status' WHERE venda_id = ? AND status = 'pendente' AND origem IN (${marcas})`)
+    .run(vendaId, ...origens)
+}
+
+// ---------- limites por número ----------
+export function limiteDeHoje(n, p = lerAjustes().protecao) {
+  const base = n.limite_diario || p.limite_padrao
+  if (!n.aquecimento) return base
+  // Aquecimento: número novo começa com 20/dia e sobe 15 por dia até o limite
+  const dias = Math.floor((Date.now() - n.criado_em) / 86400000)
+  return Math.min(base, 20 + 15 * dias)
+}
+
+export function enviadasAutoHoje(numeroId) {
+  return db.prepare("SELECT COUNT(*) c FROM fila WHERE numero_id = ? AND status = 'enviada' AND enviado_em >= ?").get(numeroId, inicioDoDia()).c
+}
+
+function disponivel(n, p) {
+  if (!n.ativo || !wa.socketPronto(n.id)) return 'desconectado'
+  if (n.pausado_ate && n.pausado_ate > Date.now()) return 'pausado'
+  if (enviadasAutoHoje(n.id) >= limiteDeHoje(n, p)) return 'limite'
+  if (ocupado.has(n.id) || (livreEm.get(n.id) || 0) > Date.now()) return 'ocupado'
+  return 'ok'
+}
+
+// Escolhe o número: primeiro o que já conversa com o cliente; senão o menos usado hoje
+function escolherNumero(telefone, p) {
+  const numeros = db.prepare('SELECT * FROM numeros').all()
+  const dono = db.prepare('SELECT numero_id FROM conversas WHERE telefone = ? ORDER BY ultima_em DESC LIMIT 1').get(telefone)
+  if (dono) {
+    const n = numeros.find((x) => x.id === dono.numero_id)
+    const st = n ? disponivel(n, p) : 'sumiu'
+    if (st === 'ok') return { numero: n }
+    if (st === 'ocupado') return { esperar: true } // continua no mesmo número, só aguarda a vez
+    // número dele caiu/pausou/estourou o limite: vai para outro
+  }
+  const livres = numeros.filter((n) => disponivel(n, p) === 'ok')
+  if (!livres.length) return { esperar: true }
+  livres.sort((a, b) => enviadasAutoHoje(a.id) / limiteDeHoje(a, p) - enviadasAutoHoje(b.id) / limiteDeHoje(b, p) || Math.random() - 0.5)
+  return { numero: livres[0] }
+}
+
+// ---------- executar os passos de uma mensagem ----------
+const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', mp4: 'video/mp4', mov: 'video/quicktime', ogg: 'audio/ogg; codecs=opus', mp3: 'audio/mpeg', m4a: 'audio/mp4', webm: 'audio/webm', pdf: 'application/pdf' }
+
+export async function executarPassos(sock, conv, passos, vars, origem = 'automatico', filaId = null) {
+  for (let i = 0; i < passos.length; i++) {
+    const p = passos[i]
+    if (i > 0) await delay(aleatorio(1800, 4200))
+    if (p.tipo === 'espera') { await delay(Math.min(600, Number(p.segundos) || 5) * 1000); continue }
+    const texto = preencher(p.texto || '', vars).trim()
+    if (p.tipo === 'texto') {
+      if (texto) await enviarTexto(sock, conv, texto, origem, filaId)
+    } else if (p.tipo === 'pix') {
+      if (vars.pix) await enviarBotoes(sock, conv, { corpo: texto || 'Seu Pix está pronto:', rodape: p.rodape ? preencher(p.rodape, vars) : '', botoes: [{ tipo: 'copiar', texto: p.botao || 'Copiar código Pix', codigo: vars.pix }] }, origem, filaId)
+      else if (vars.link) await enviarBotoes(sock, conv, { corpo: texto || 'Finalize seu pagamento:', botoes: [{ tipo: 'link', texto: p.botao_link || 'Pagar agora', url: vars.link }] }, origem, filaId)
+      else if (texto) await enviarTexto(sock, conv, texto, origem, filaId)
+    } else if (p.tipo === 'link') {
+      const url = preencher(p.url || '', vars).trim()
+      if (url) await enviarBotoes(sock, conv, { corpo: texto || url, rodape: p.rodape || '', botoes: [{ tipo: 'link', texto: preencher(p.botao || 'Acessar', vars), url }] }, origem, filaId)
+      else if (texto) await enviarTexto(sock, conv, texto, origem, filaId)
+    } else if (p.tipo === 'respostas') {
+      const opcoes = (p.opcoes || []).map((o) => preencher(o, vars).trim()).filter(Boolean).slice(0, 3)
+      await enviarBotoes(sock, conv, { corpo: texto || 'Escolha uma opção:', botoes: opcoes.map((o) => ({ tipo: 'resposta', texto: o, id: o })) }, origem, filaId)
+    } else if (['imagem', 'video', 'audio'].includes(p.tipo)) {
+      const caminho = path.join(PASTA_MIDIA, String(p.arquivo || ''))
+      if (!p.arquivo || !caminho.startsWith(PASTA_MIDIA) || !fs.existsSync(caminho)) throw new Error('Arquivo do passo não encontrado')
+      const ext = path.extname(caminho).slice(1).toLowerCase()
+      await enviarMidia(sock, conv, { buffer: fs.readFileSync(caminho), mime: MIME[ext] || 'application/octet-stream', legenda: texto, visualizacaoUnica: !!p.unica, nomeArquivo: path.basename(caminho) }, origem, filaId)
+    }
+  }
+}
+
+// ---------- o laço que roda a cada 3 segundos ----------
+async function girar() {
+  if (girando) return
+  girando = true
+  try {
+    const { protecao: p } = lerAjustes()
+    const itens = db.prepare("SELECT * FROM fila WHERE status = 'pendente' AND agendado_para <= ? ORDER BY prioridade, agendado_para LIMIT 30").all(Date.now())
+    for (const item of itens) {
+      if (item.origem !== 'teste') {
+        const abre = proximoHorarioPermitido(p)
+        if (abre > Date.now()) { db.prepare('UPDATE fila SET agendado_para = ? WHERE id = ?').run(abre + Math.random() * 600000, item.id); continue }
+      }
+      if (item.origem !== 'teste' && db.prepare('SELECT 1 FROM bloqueados WHERE telefone = ?').get(item.telefone)) {
+        db.prepare("UPDATE fila SET status = 'bloqueado', erro = 'Cliente pediu para sair' WHERE id = ?").run(item.id); continue
+      }
+      if (item.venda_id && item.origem === 'pix_pendente') {
+        const v = db.prepare('SELECT status FROM vendas WHERE id = ?').get(item.venda_id)
+        if (v && v.status !== 'pendente') { db.prepare("UPDATE fila SET status = 'cancelada', erro = 'Já pagou antes da mensagem' WHERE id = ?").run(item.id); continue }
+      }
+      if (item.origem === 'abandono' && db.prepare("SELECT 1 FROM vendas WHERE telefone = ? AND (status = 'aprovada' OR status = 'pendente') AND atualizado_em > ?").get(item.telefone, item.criado_em)) {
+        db.prepare("UPDATE fila SET status = 'cancelada', erro = 'Cliente voltou e gerou Pix/comprou' WHERE id = ?").run(item.id); continue
+      }
+      const escolha = escolherNumero(item.telefone, p)
+      if (!escolha.numero) continue
+      ocupado.add(escolha.numero.id)
+      db.prepare("UPDATE fila SET status = 'enviando', numero_id = ? WHERE id = ?").run(escolha.numero.id, item.id)
+      processar(item, escolha.numero, p).finally(() => {
+        ocupado.delete(escolha.numero.id)
+        livreEm.set(escolha.numero.id, Date.now() + aleatorio(p.intervalo_min, p.intervalo_max) * 1000)
+      })
+    }
+  } catch (e) { console.error('[fila]', e) }
+  finally { girando = false }
+}
+
+async function processar(item, numero, p) {
+  try {
+    const sock = wa.socketPronto(numero.id)
+    if (!sock) throw new Error('Número desconectou')
+    const [r] = await sock.onWhatsApp(item.telefone).catch(() => [])
+    if (!r?.exists) {
+      db.prepare("UPDATE fila SET status = 'sem_whatsapp', erro = 'Telefone sem WhatsApp' WHERE id = ?").run(item.id)
+      return
+    }
+    const conv = acharOuCriarConversa(numero.id, { jid: r.jid, lid: r.lid || null, nome: item.nome })
+    await executarPassos(sock, conv, JSON.parse(item.passos), JSON.parse(item.vars), 'automatico', item.id)
+    db.prepare("UPDATE fila SET status = 'enviada', enviado_em = ?, conversa_id = ?, erro = NULL WHERE id = ?").run(Date.now(), conv.id, item.id)
+    db.prepare('UPDATE numeros SET falhas_seguidas = 0 WHERE id = ?').run(numero.id)
+    if (item.venda_id && item.origem === 'pix_pendente') db.prepare('UPDATE vendas SET cobrado_em = ?, numero_id = ? WHERE id = ?').run(Date.now(), numero.id, item.venda_id)
+    avisar('fila', { id: item.id, status: 'enviada' })
+  } catch (e) {
+    const tent = item.tentativas + 1
+    const final = tent >= 3
+    db.prepare('UPDATE fila SET status = ?, tentativas = ?, erro = ?, agendado_para = ?, numero_id = NULL WHERE id = ?')
+      .run(final ? 'erro' : 'pendente', tent, String(e.message || e).slice(0, 200), Date.now() + 120000 * tent, item.id)
+    const falhas = db.prepare('UPDATE numeros SET falhas_seguidas = falhas_seguidas + 1 WHERE id = ? RETURNING falhas_seguidas').get(numero.id).falhas_seguidas
+    if (falhas >= p.pausar_apos_falhas) {
+      db.prepare('UPDATE numeros SET pausado_ate = ?, motivo_pausa = ?, falhas_seguidas = 0 WHERE id = ?')
+        .run(Date.now() + p.pausa_minutos * 60000, `Pausado automaticamente: ${falhas} falhas seguidas (${String(e.message).slice(0, 80)})`, numero.id)
+      avisar('numero', { id: numero.id, pausado: true })
+    }
+    console.error('[fila] falha ao enviar', item.id, e.message)
+  }
+}
+
+export function iniciarFila() {
+  // Se o servidor reiniciou no meio de um envio, devolve para a fila
+  db.prepare("UPDATE fila SET status = 'pendente', numero_id = NULL WHERE status = 'enviando'").run()
+  setInterval(girar, 3000)
+}
