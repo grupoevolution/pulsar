@@ -49,8 +49,12 @@ export const AJUSTES_PADRAO = {
   protecao: {
     hora_inicio: 8,          // só envia automático entre 8h
     hora_fim: 22,            // e 22h
-    intervalo_min: 20,       // segundos entre um envio e outro no MESMO número
+    intervalo_min: 20,       // segundos entre um contato e outro no MESMO número (na tela aparece em minutos)
     intervalo_max: 55,
+    resposta_min: 15,        // segundos até responder quem falou com a gente (disparo, palavra-chave, saudação)
+    resposta_max: 45,
+    digitando_min: 3,        // segundos de "digitando..." antes de cada mensagem automática
+    digitando_max: 9,
     limite_padrao: 200,      // mensagens automáticas por número por dia
     pausar_apos_falhas: 3,   // falhas seguidas -> pausa o número
     pausa_minutos: 30,
@@ -87,4 +91,16 @@ export function proximoHorarioPermitido(p, quando = Date.now()) {
   abre.setHours(p.hora_inicio, Math.floor(Math.random() * 20), 0, 0) // abre com alguns minutos variados
   if (abre.getTime() <= quando) abre.setDate(abre.getDate() + 1)
   return abre.getTime()
+}
+
+// Quanto esperar antes de responder quem falou com a gente
+export function atrasoResposta() {
+  const p = lerAjustes().protecao
+  return aleatorio(p.resposta_min, p.resposta_max) * 1000
+}
+// Quanto tempo fica "digitando..." (texto maior = mais perto do máximo)
+export function tempoDigitando(tamanho = 0) {
+  const p = lerAjustes().protecao
+  const base = p.digitando_min + (p.digitando_max - p.digitando_min) * Math.min(1, tamanho / 300)
+  return Math.min(p.digitando_max, base * aleatorio(0.85, 1.15)) * 1000
 }

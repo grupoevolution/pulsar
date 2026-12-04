@@ -10,7 +10,7 @@
 import { db } from './db.js'
 import { barramento, avisar } from './eventos.js'
 import { enfileirar, disparosHoje, limiteDisparoHoje } from './fila.js'
-import { chaveTelefone, primeiroNome, aleatorio, lerAjustes } from './util.js'
+import { chaveTelefone, primeiroNome, aleatorio, lerAjustes, atrasoResposta } from './util.js'
 import * as wa from './wa/gerenciador.js'
 
 export const limpar = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim()
@@ -113,7 +113,7 @@ barramento.on('recebida', ({ conversa, mensagem }) => {
   const v = varsDe(tel)
   const filaId = enfileirar({
     origem: 'disparo_resposta', telefone: conversa.telefone, nome: v.nome_completo || conversa.nome, passos: prox.passos, vars: v,
-    prioridade: 1, quando: agora + aleatorio(4, 12) * 1000, numeroFixo: conversa.numero_id, disparoContatoId: c.id
+    prioridade: 1, quando: agora + atrasoResposta(), numeroFixo: conversa.numero_id, disparoContatoId: c.id
   })
   db.prepare("UPDATE disparo_contatos SET status = 'na_fila', etapa = etapa + 1, fila_id = ? WHERE id = ?").run(filaId, c.id)
   avisar('disparo', { id: c.disparo_id })

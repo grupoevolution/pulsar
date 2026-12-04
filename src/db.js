@@ -128,6 +128,7 @@ colunaNova('numeros', 'disparos', 'INTEGER NOT NULL DEFAULT 0')
 colunaNova('numeros', 'limite_disparo', 'INTEGER NOT NULL DEFAULT 40')
 colunaNova('fila', 'numero_fixo', 'INTEGER')
 colunaNova('fila', 'disparo_contato_id', 'INTEGER')
+colunaNova('numeros', 'livre_em', 'INTEGER')
 db.exec('CREATE INDEX IF NOT EXISTS conversas_tel ON conversas(telefone)')
 
 // Listas de clientes: vendas importadas das planilhas + listas salvas

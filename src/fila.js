@@ -14,7 +14,8 @@ import * as wa from './wa/gerenciador.js'
 import { enviarTexto, enviarBotoes, enviarMidia, acharOuCriarConversa } from './wa/mensagens.js'
 
 const ocupado = new Set()   // números enviando agora
-const livreEm = new Map()   // número -> quando pode mandar o próximo (intervalo variado)
+// número -> quando pode mandar o próximo contato (intervalo variado). Fica salvo no banco para não zerar quando o Pulsar reinicia.
+const livreEm = new Map(db.prepare('SELECT id, livre_em FROM numeros WHERE livre_em IS NOT NULL').all().map((n) => [n.id, n.livre_em]))
 let girando = false
 
 // ---------- colocar na fila ----------
@@ -180,6 +181,7 @@ async function girar() {
         const prox = item.numero_fixo ? Math.max(livreEm.get(escolha.numero.id) || 0, Date.now() + aleatorio(30, 60) * 1000)
           : Date.now() + aleatorio(p.intervalo_min, p.intervalo_max) * 1000
         livreEm.set(escolha.numero.id, prox)
+        db.prepare('UPDATE numeros SET livre_em = ? WHERE id = ?').run(Math.round(prox), escolha.numero.id)
       })
     }
   } catch (e) { console.error('[fila]', e) }

@@ -6,7 +6,7 @@
 import { db } from './db.js'
 import { barramento } from './eventos.js'
 import { enfileirar } from './fila.js'
-import { aleatorio, chaveTelefone } from './util.js'
+import { aleatorio, chaveTelefone, atrasoResposta } from './util.js'
 import { varsDe, NEGATIVAS, limpar } from './disparos.js'
 
 const PADRAO = [
@@ -44,7 +44,7 @@ function responder(regra, conversa) {
   const tel = chaveTelefone(conversa.telefone)
   const v = varsDe(tel)
   if (!v.nome && conversa.nome) { v.nome = String(conversa.nome).split(/\s+/)[0]; v.nome_completo = conversa.nome }
-  enfileirar({ origem: regra.tipo, telefone: conversa.telefone, nome: v.nome_completo, passos: JSON.parse(regra.passos), vars: v, prioridade: 1, quando: Date.now() + aleatorio(3, 8) * 1000, numeroFixo: conversa.numero_id })
+  enfileirar({ origem: regra.tipo, telefone: conversa.telefone, nome: v.nome_completo, passos: JSON.parse(regra.passos), vars: v, prioridade: 1, quando: Date.now() + atrasoResposta(), numeroFixo: conversa.numero_id })
   db.prepare('INSERT INTO respostas_log (regra_id, telefone, em) VALUES (?, ?, ?)').run(regra.id, tel, Date.now())
   db.prepare('UPDATE respostas_auto SET usos = usos + 1 WHERE id = ?').run(regra.id)
 }

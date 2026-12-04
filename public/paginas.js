@@ -300,7 +300,8 @@ export async function desenharAjustes() {
   let a, bloq
   try { [a, bloq] = await Promise.all([api('GET', '/api/ajustes'), api('GET', '/api/bloqueados')]) } catch (e) { return aviso(e.message, 'erro') }
   const p = a.protecao
-  const num = (k, rot, dica, min, max) => `<label class="campo"><span>${rot}</span><input type="number" name="${k}" min="${min}" max="${max}" value="${p[k]}">${dica ? `<small>${dica}</small>` : ''}</label>`
+  const num = (k, rot, dica, min, max, valor = p[k], passo = 1) => `<label class="campo"><span>${rot}</span><input type="number" name="${k}" min="${min}" max="${max}" step="${passo}" value="${valor}">${dica ? `<small>${dica}</small>` : ''}</label>`
+  const emMin = (s) => Math.round((s / 60) * 10) / 10
   pg.innerHTML = `
     <div class="topo subir"><div><h1>Ajustes</h1><p>Proteção dos números e lista de quem pediu para sair.</p></div></div>
     <form class="secao subir" id="fProt" style="--d:.05s">
@@ -309,8 +310,12 @@ export async function desenharAjustes() {
       <div class="form-grade">
         ${num('hora_inicio', 'Começa a enviar às (hora)', 'Ex.: 8 = 8h da manhã', 0, 23)}
         ${num('hora_fim', 'Para de enviar às (hora)', 'Ex.: 22 = 10h da noite. Fora desse horário, fica na fila.', 0, 24)}
-        ${num('intervalo_min', 'Intervalo mínimo (segundos)', 'Tempo entre um envio e outro no mesmo número', 5, 600)}
-        ${num('intervalo_max', 'Intervalo máximo (segundos)', 'O sistema sorteia um tempo entre o mínimo e o máximo', 5, 900)}
+        ${num('intervalo_min', 'Intervalo mínimo (minutos)', 'Tempo entre um contato e outro no mesmo número. Ex.: 90 = 1h30', 0.1, 360, emMin(p.intervalo_min), 0.1)}
+        ${num('intervalo_max', 'Intervalo máximo (minutos)', 'O sistema sorteia um tempo entre o mínimo e o máximo', 0.1, 360, emMin(p.intervalo_max), 0.1)}
+        ${num('resposta_min', 'Responder depois de, no mínimo (segundos)', 'Quando o cliente responde (disparo, palavra-chave, saudação)', 3, 600)}
+        ${num('resposta_max', 'Responder depois de, no máximo (segundos)', 'Não espera o intervalo entre contatos', 3, 600)}
+        ${num('digitando_min', '"Digitando…" mínimo (segundos)', 'Mensagem curta fica perto do mínimo', 1, 60)}
+        ${num('digitando_max', '"Digitando…" máximo (segundos)', 'Mensagem longa fica perto do máximo', 1, 60)}
         ${num('limite_padrao', 'Limite por número por dia', 'Pode ajustar por número na tela Números', 1, 2000)}
         ${num('pausar_apos_falhas', 'Pausar após falhas seguidas', 'Se o número começar a falhar, para de usar', 1, 20)}
         ${num('pausa_minutos', 'Tempo de pausa (minutos)', '', 5, 1440)}
@@ -339,6 +344,7 @@ export async function desenharAjustes() {
     const f = new FormData(e.target)
     const corpo = Object.fromEntries([...f.entries()].map(([k, v]) => [k, Number(v)]))
     corpo.responder_sair = f.get('responder_sair') === 'on'
+    corpo.intervalo_min = Math.round(corpo.intervalo_min * 60); corpo.intervalo_max = Math.round(corpo.intervalo_max * 60)
     try { await api('PUT', '/api/ajustes/protecao', corpo); aviso('Proteção salva') } catch (err) { aviso(err.message, 'erro') }
   }
   $('#fBloq').onsubmit = async (e) => {

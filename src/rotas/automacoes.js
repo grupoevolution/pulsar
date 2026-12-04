@@ -162,14 +162,20 @@ rotasAutomacoes.put('/ajustes/protecao', (req, res) => {
   const p = {
     hora_inicio: n(b.hora_inicio, 0, 23, P.hora_inicio),
     hora_fim: n(b.hora_fim, 0, 24, P.hora_fim),
-    intervalo_min: n(b.intervalo_min, 5, 600, P.intervalo_min),
-    intervalo_max: n(b.intervalo_max, 5, 900, P.intervalo_max),
+    intervalo_min: n(b.intervalo_min, 5, 21600, P.intervalo_min),
+    intervalo_max: n(b.intervalo_max, 5, 21600, P.intervalo_max),
+    resposta_min: n(b.resposta_min, 3, 600, P.resposta_min),
+    resposta_max: n(b.resposta_max, 3, 600, P.resposta_max),
+    digitando_min: n(b.digitando_min, 1, 60, P.digitando_min),
+    digitando_max: n(b.digitando_max, 1, 60, P.digitando_max),
     limite_padrao: n(b.limite_padrao, 1, 2000, P.limite_padrao),
     pausar_apos_falhas: n(b.pausar_apos_falhas, 1, 20, P.pausar_apos_falhas),
     pausa_minutos: n(b.pausa_minutos, 5, 1440, P.pausa_minutos),
     responder_sair: !!b.responder_sair
   }
   if (p.intervalo_max < p.intervalo_min) p.intervalo_max = p.intervalo_min
+  if (p.resposta_max < p.resposta_min) p.resposta_max = p.resposta_min
+  if (p.digitando_max < p.digitando_min) p.digitando_max = p.digitando_min
   salvarAjuste('protecao', p)
   res.json({ protecao: p })
 })

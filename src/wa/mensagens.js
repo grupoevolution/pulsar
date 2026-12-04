@@ -7,6 +7,7 @@ import { downloadMediaMessage, jidNormalizedUser, delay, generateWAMessageFromCo
 import { db } from '../db.js'
 import { PASTA_MIDIA } from '../config.js'
 import { avisar, barramento } from '../eventos.js'
+import { tempoDigitando } from '../util.js'
 
 const conteudos = new Map() // cache curto do que enviamos (o WhatsApp às vezes pede reenvio)
 
@@ -173,7 +174,7 @@ function registrarEnviada(conv, numeroId, enviada, { tipo, texto, midia, mime, o
 }
 
 export async function enviarTexto(sock, conv, texto, origem = 'painel', filaId = null) {
-  const ms = Math.min(4500, 900 + texto.length * 35) + Math.random() * 600
+  const ms = origem === 'painel' ? Math.min(4500, 900 + texto.length * 35) + Math.random() * 600 : tempoDigitando(texto.length)
   await simularDigitando(sock, conv.jid, ms)
   const enviada = await sock.sendMessage(conv.jid, { text: texto })
   lembrar(conv.numero_id, enviada.key.id, enviada.message)
@@ -207,7 +208,8 @@ export async function enviarMidia(sock, conv, { buffer, mime, nomeArquivo, legen
   } else {
     tipo = 'documento'; conteudo = { document: buffer, mimetype: mime, fileName: nomeArquivo || 'arquivo', caption: legenda || undefined }
   }
-  await simularDigitando(sock, conv.jid, tipo === 'audio' ? 2500 + Math.random() * 1500 : 1200 + Math.random() * 800, tipo === 'audio' ? 'recording' : 'composing')
+  const msDig = origem === 'painel' ? (tipo === 'audio' ? 2500 + Math.random() * 1500 : 1200 + Math.random() * 800) : tempoDigitando(tipo === 'audio' ? 300 : 60)
+  await simularDigitando(sock, conv.jid, msDig, tipo === 'audio' ? 'recording' : 'composing')
   const enviada = await sock.sendMessage(conv.jid, conteudo)
   lembrar(conv.numero_id, enviada.key.id, enviada.message)
   const midia = guardarArquivo(conv.numero_id, buffer, mime)
@@ -236,7 +238,7 @@ export async function enviarBotoes(sock, conv, { corpo, rodape, botoes, midia },
     interactiveMessage.header = { title: '', hasMediaAttachment: true, ...(tipoMidia === 'video' ? { videoMessage: prep.videoMessage } : { imageMessage: prep.imageMessage }) }
   }
   const conteudo = { viewOnceMessage: { message: { messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 }, interactiveMessage } } }
-  await simularDigitando(sock, conv.jid, Math.min(4500, 900 + corpo.length * 30))
+  await simularDigitando(sock, conv.jid, origem === 'painel' ? Math.min(4500, 900 + corpo.length * 30) : tempoDigitando(corpo.length))
   const msg = generateWAMessageFromContent(conv.jid, conteudo, { userJid: sock.user.id })
   lembrar(conv.numero_id, msg.key.id, msg.message)
   await sock.relayMessage(conv.jid, msg.message, {
