@@ -40,7 +40,7 @@ Sistema de WhatsApp para vendas de produtos digitais (Kirvano e PerfectPay). Fei
 - **Automações** (tela Automações, `src/automacoes.js`): webhooks Kirvano/PerfectPay em `/webhook/<gateway>/<segredo>` (segredo na tabela `ajustes`, dá para trocar em Ajustes).
   - Pix gerado e não pago → espera X min (padrão 7) → texto + botão "Copiar código Pix". Se pagar antes, cancela. Pagou depois da mensagem = "recuperado".
   - Compra aprovada (precisa colocar o link de acesso), carrinho abandonado (cancela se o cliente voltar e gerar Pix/comprar) e reembolso: desligados de fábrica.
-  - Mensagens são uma lista de passos: texto, botão Pix, botão de link, botões de resposta, foto, vídeo, áudio, pausa. Variáveis `{nome} {produto} {valor} {pix} {link} {email}` e variações `{Oi|Olá}`.
+  - Mensagens são uma lista de passos: texto, botão Pix, botão de link, botões de resposta, foto, vídeo, áudio, pausa. Foto/vídeo logo antes de um passo de botões vai junto numa mensagem só (mídia no `header` do interactiveMessage, `prepareWAMessageMedia`). **Falta confirmar no iPhone e no Android.** Variáveis `{nome} {produto} {valor} {pix} {link} {email}` e variações `{Oi|Olá}`.
   - Botões "Testar no meu WhatsApp" e "Simular uma venda" (vendas com id `TESTE-...`).
   - Abas: últimas vendas, fila de envios, avisos dos gateways (JSON completo).
 - **Fila + rodízio + proteção** (`src/fila.js`, roda a cada 3 s): cliente fica no número que já conversou; senão vai pro menos usado. Intervalo sorteado 20–55 s por número, horário 8h–22h, limite diário por número com aquecimento (20 + 15/dia), "digitando…", pausa automática após 3 falhas, lista de bloqueio (SAIR/PARAR/STOP/CANCELAR responde e bloqueia). Tudo ajustável na tela Ajustes; limite por número no ícone de escudo do cartão.
