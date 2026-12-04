@@ -35,32 +35,43 @@ Sistema de WhatsApp para vendas de produtos digitais (Kirvano e PerfectPay). Fei
   - Antes de cada envio: simula "digitando..." (ou "gravando áudio...") por um tempo proporcional ao texto.
   - Mensagens mandadas pelo próprio celular também aparecem (origem "pelo celular").
   - Contatos que chegam como `@lid` são convertidos para o telefone quando o WhatsApp informa (`remoteJidAlt` / `lidMapping`).
+- **Automações** (tela Automações, `src/automacoes.js`): webhooks Kirvano/PerfectPay em `/webhook/<gateway>/<segredo>` (segredo na tabela `ajustes`, dá para trocar em Ajustes).
+  - Pix gerado e não pago → espera X min (padrão 7) → texto + botão "Copiar código Pix". Se pagar antes, cancela. Pagou depois da mensagem = "recuperado".
+  - Compra aprovada (precisa colocar o link de acesso), carrinho abandonado (cancela se o cliente voltar e gerar Pix/comprar) e reembolso: desligados de fábrica.
+  - Mensagens são uma lista de passos: texto, botão Pix, botão de link, botões de resposta, foto, vídeo, áudio, pausa. Variáveis `{nome} {produto} {valor} {pix} {link} {email}` e variações `{Oi|Olá}`.
+  - Botões "Testar no meu WhatsApp" e "Simular uma venda" (vendas com id `TESTE-...`).
+  - Abas: últimas vendas, fila de envios, avisos dos gateways (JSON completo).
+- **Fila + rodízio + proteção** (`src/fila.js`, roda a cada 3 s): cliente fica no número que já conversou; senão vai pro menos usado. Intervalo sorteado 20–55 s por número, horário 8h–22h, limite diário por número com aquecimento (20 + 15/dia), "digitando…", pausa automática após 3 falhas, lista de bloqueio (SAIR/PARAR/STOP/CANCELAR responde e bloqueia). Tudo ajustável na tela Ajustes; limite por número no ícone de escudo do cartão.
+- **Resultados**: valor recuperado, % de recuperação, mensagens, respostas (cliente escreveu em até 48 h), vendas aprovadas; por dia e por número.
+- **Conversa**: botão para mandar mensagem com botão (copiar código / link / respostas) e bloquear o cliente para envios automáticos.
 - Tempo real no painel via SSE (`/api/stream`).
 - Grupos, status e canais são ignorados.
 - Histórico antigo não é importado (só mensagens a partir da conexão, até 2 dias).
 
 ## Próximos passos (ordem combinada)
-1. **Webhooks Kirvano e PerfectPay** → Pix gerado e não pago em X min (padrão 7, configurável) → mensagem com botão "Copiar código Pix"; compra aprovada → mensagem com acesso (botão de link); carrinho abandonado e reembolso → mensagens próprias. Textos com `{nome} {produto} {valor} {pix}` editáveis. Para entender os formatos: LER (sem alterar) `~/Downloads/areademembros2-0-main/lib/gateways/kirvano.js` e `perfectpay.js`.
-2. **Rodízio de números**: dividir os envios entre os conectados; cliente que já falou com um número fica sempre nele; número desligado/caído sai da fila.
-3. **Proteção dos números** (obrigatório em tudo que for automático): intervalo variado, limite diário por número (aquecimento para número novo), variações de texto, pausa automática quando falhar, lista de bloqueio "SAIR/PARAR", horário permitido (ex.: 8h–22h).
+1. ~~Webhooks, rodízio, proteção, resultados~~ (feito 2026-12-04). Falta: confirmar com um webhook real da Kirvano e da PerfectPay (ver aba "Avisos dos gateways").
 4. Listas de clientes (importar CSV/Excel da Kirvano e PerfectPay — pedir arquivo de exemplo antes).
 5. Disparos e funis (continua só quando o cliente responde).
 6. Palavra-chave / saudação.
 7. Status e salvar contatos (Google Contacts).
-8. Painel de resultados (Pix recuperados, valor recuperado, por dia e por número).
+8. Trocar Baileys para 7.0.x (falha de segurança) testando dentro do Pulsar.
 
 ## Estrutura
 ```
 src/server.js            servidor Express, segurança, rotas
 src/config.js            variáveis de ambiente e pastas
-src/db.js                SQLite (tabelas: numeros, conversas, mensagens)
+src/db.js                SQLite (numeros, conversas, mensagens, ajustes, automacoes, vendas, webhooks, fila, bloqueados)
+src/util.js              telefone, variáveis/variações de texto, ajustes de proteção
+src/automacoes.js        leitura dos webhooks Kirvano/PerfectPay e regras de cada automação
+src/fila.js              fila de envios, rodízio, limites, pausa automática
+src/rotas/automacoes.js  API de automações, webhooks, fila, ajustes, bloqueio, resultados
 src/auth.js              login único
 src/eventos.js           tempo real (SSE)
 src/wa/gerenciador.js    conexões Baileys (uma por número), QR, reconexão
 src/wa/mensagens.js      salvar recebidas, enviar texto/mídia/botões, marcar lidas
 src/rotas/numeros.js     API da tela Números
 src/rotas/conversas.js   API da tela Conversas
-public/                  painel (index.html, style.css, app.js, icones.js)
+public/                  painel (index.html, style.css, app.js, paginas.js = Automações/Resultados/Ajustes, icones.js)
 data/                    (não vai pro git) banco, sessões do WhatsApp, mídias
 ```
 
