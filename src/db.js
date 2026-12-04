@@ -51,7 +51,80 @@ CREATE TABLE IF NOT EXISTS mensagens (
 );
 CREATE INDEX IF NOT EXISTS mensagens_conversa ON mensagens(conversa_id, criado_em);
 CREATE INDEX IF NOT EXISTS mensagens_envio ON mensagens(numero_id, de_mim, criado_em);
+
+-- Ajustes gerais (proteção, horários, segredo dos webhooks...) em JSON
+CREATE TABLE IF NOT EXISTS ajustes (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+
+-- Automações por evento do gateway: pix_pendente, aprovada, abandono, reembolso
+CREATE TABLE IF NOT EXISTS automacoes (
+  tipo TEXT PRIMARY KEY,
+  ativo INTEGER NOT NULL DEFAULT 0,
+  atraso_min INTEGER NOT NULL DEFAULT 0,
+  passos TEXT NOT NULL DEFAULT '[]'
+);
+
+-- Vendas recebidas pelos webhooks (uma linha por venda; o status vai mudando)
+CREATE TABLE IF NOT EXISTS vendas (
+  id INTEGER PRIMARY KEY,
+  gateway TEXT NOT NULL,
+  venda_id TEXT NOT NULL,
+  status TEXT NOT NULL,          -- pendente | aprovada | abandono | reembolsada | cancelada | recusada
+  nome TEXT, telefone TEXT, email TEXT, produto TEXT,
+  valor REAL, pix TEXT, link TEXT, metodo TEXT,
+  criado_em INTEGER NOT NULL,
+  atualizado_em INTEGER NOT NULL,
+  pago_em INTEGER,
+  cobrado_em INTEGER,            -- quando mandamos a mensagem de recuperação
+  numero_id INTEGER,
+  recuperada INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(gateway, venda_id)
+);
+CREATE INDEX IF NOT EXISTS vendas_tel ON vendas(telefone, criado_em);
+
+-- Registro bruto dos webhooks (para conferir o que o gateway mandou)
+CREATE TABLE IF NOT EXISTS webhooks (
+  id INTEGER PRIMARY KEY,
+  gateway TEXT, evento TEXT, resultado TEXT, corpo TEXT,
+  recebido_em INTEGER NOT NULL
+);
+
+-- Fila de envios automáticos (respeita rodízio, limites e horário)
+CREATE TABLE IF NOT EXISTS fila (
+  id INTEGER PRIMARY KEY,
+  origem TEXT NOT NULL,          -- pix_pendente | aprovada | abandono | reembolso | teste | disparo...
+  venda_id INTEGER,
+  telefone TEXT NOT NULL,
+  nome TEXT,
+  passos TEXT NOT NULL,
+  vars TEXT NOT NULL DEFAULT '{}',
+  agendado_para INTEGER NOT NULL,
+  prioridade INTEGER NOT NULL DEFAULT 5,  -- menor = mais urgente
+  status TEXT NOT NULL DEFAULT 'pendente', -- pendente | enviando | enviada | cancelada | erro | bloqueado | sem_whatsapp
+  numero_id INTEGER,
+  conversa_id INTEGER,
+  tentativas INTEGER NOT NULL DEFAULT 0,
+  erro TEXT,
+  criado_em INTEGER NOT NULL,
+  enviado_em INTEGER
+);
+CREATE INDEX IF NOT EXISTS fila_pendentes ON fila(status, agendado_para);
+
+-- Quem pediu para sair (SAIR / PARAR): nunca mais recebe mensagem automática
+CREATE TABLE IF NOT EXISTS bloqueados (telefone TEXT PRIMARY KEY, motivo TEXT, criado_em INTEGER NOT NULL);
 `)
+
+// Colunas novas em tabelas antigas (o banco do servidor já existe)
+function colunaNova(tabela, coluna, tipo) {
+  const existe = db.prepare(`PRAGMA table_info(${tabela})`).all().some((c) => c.name === coluna)
+  if (!existe) db.exec(`ALTER TABLE ${tabela} ADD COLUMN ${coluna} ${tipo}`)
+}
+colunaNova('numeros', 'limite_diario', 'INTEGER NOT NULL DEFAULT 200')
+colunaNova('numeros', 'aquecimento', 'INTEGER NOT NULL DEFAULT 1')
+colunaNova('numeros', 'pausado_ate', 'INTEGER')
+colunaNova('numeros', 'motivo_pausa', 'TEXT')
+colunaNova('numeros', 'falhas_seguidas', 'INTEGER NOT NULL DEFAULT 0')
+colunaNova('mensagens', 'fila_id', 'INTEGER')
+db.exec('CREATE INDEX IF NOT EXISTS conversas_tel ON conversas(telefone)')
 
 export const agora = () => Date.now()
 

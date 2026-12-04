@@ -18,3 +18,8 @@ export function avisar(tipo, dados) {
   const linha = `event: ${tipo}\ndata: ${JSON.stringify(dados)}\n\n`
   for (const res of clientes) res.write(linha)
 }
+
+// Barramento interno: um módulo avisa, outro reage (ex.: mensagem recebida -> checar "SAIR")
+import { EventEmitter } from 'events'
+export const barramento = new EventEmitter()
+barramento.setMaxListeners(50)
