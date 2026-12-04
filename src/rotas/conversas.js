@@ -3,7 +3,7 @@ import { Router } from 'express'
 import multer from 'multer'
 import { db } from '../db.js'
 import * as wa from '../wa/gerenciador.js'
-import { enviarTexto, enviarMidia, marcarLidas, acharOuCriarConversa } from '../wa/mensagens.js'
+import { enviarTexto, enviarMidia, enviarBotoes, marcarLidas, acharOuCriarConversa } from '../wa/mensagens.js'
 
 export const rotasConversas = Router()
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 64 * 1024 * 1024 } })
@@ -76,6 +76,22 @@ rotasConversas.post('/:id/midia', upload.single('arquivo'), async (req, res) => 
       visualizacaoUnica: req.body.unica === '1'
     }))
   } catch (e) { res.status(500).json({ erro: 'Não foi possível enviar: ' + e.message }) }
+})
+
+// Mensagem com botão (copiar código, link ou respostas rápidas)
+rotasConversas.post('/:id/botoes', async (req, res) => {
+  const c = pegar(req, res); if (!c) return
+  const { texto, tipo, botao, valor, opcoes } = req.body || {}
+  if (!String(texto || '').trim()) return res.status(400).json({ erro: 'Escreva o texto da mensagem' })
+  let botoes
+  if (tipo === 'copiar') botoes = [{ tipo: 'copiar', texto: botao || 'Copiar código', codigo: String(valor || '') }]
+  else if (tipo === 'link') botoes = [{ tipo: 'link', texto: botao || 'Acessar', url: String(valor || '') }]
+  else botoes = (opcoes || []).map((o) => String(o).trim()).filter(Boolean).slice(0, 3).map((o) => ({ tipo: 'resposta', texto: o.slice(0, 20), id: o }))
+  if (!botoes.length || botoes.some((b) => (b.tipo === 'copiar' && !b.codigo) || (b.tipo === 'link' && !/^https?:\/\//.test(b.url)))) {
+    return res.status(400).json({ erro: tipo === 'link' ? 'Coloque um link começando com https://' : tipo === 'copiar' ? 'Coloque o código que será copiado' : 'Coloque pelo menos uma opção' })
+  }
+  const sock = socketDa(c, res); if (!sock) return
+  try { res.json(await enviarBotoes(sock, c, { corpo: String(texto).trim(), botoes }, 'painel')) } catch (e) { res.status(500).json({ erro: 'Não foi possível enviar: ' + e.message }) }
 })
 
 // Começar conversa nova com um telefone, por um número escolhido

@@ -9,6 +9,9 @@ import { conectarPainel } from './eventos.js'
 import { rotasNumeros } from './rotas/numeros.js'
 import { rotasConversas } from './rotas/conversas.js'
 import { iniciarTodos } from './wa/gerenciador.js'
+import { rotasAutomacoes, rotasWebhook } from './rotas/automacoes.js'
+import { iniciarFila } from './fila.js'
+import './automacoes.js'
 
 const raiz = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const app = express()
@@ -31,9 +34,11 @@ app.use((req, res, next) => {
   next()
 })
 
-app.use(express.json({ limit: '1mb' }))
+app.use(express.json({ limit: '2mb' }))
+app.use(express.urlencoded({ extended: true, limit: '2mb' }))
 
 app.get('/saude', (req, res) => res.json({ ok: true }))
+app.use('/webhook', rotasWebhook) // Kirvano / PerfectPay (endereço com segredo)
 app.post('/api/login', rotaLogin)
 app.post('/api/logout', rotaLogout)
 app.get('/api/eu', (req, res) => res.json({ logado: logado(req) }))
@@ -42,6 +47,7 @@ app.use('/api', exigirLogin)
 app.get('/api/stream', conectarPainel)
 app.use('/api/numeros', rotasNumeros)
 app.use('/api/conversas', rotasConversas)
+app.use('/api', rotasAutomacoes)
 
 // Fotos, áudios e vídeos das conversas (só para quem está logado)
 app.use('/midia', exigirLogin, express.static(PASTA_MIDIA, { dotfiles: 'deny', maxAge: '7d', immutable: true }))
@@ -57,4 +63,5 @@ app.use((err, req, res, next) => {
 app.listen(PORT, () => {
   console.log(`[pulsar] rodando na porta ${PORT}`)
   iniciarTodos().catch(console.error)
+  iniciarFila()
 })

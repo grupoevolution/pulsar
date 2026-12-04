@@ -2,6 +2,7 @@
 import { Router } from 'express'
 import { db, inicioDoDia } from '../db.js'
 import * as wa from '../wa/gerenciador.js'
+import { limiteDeHoje, enviadasAutoHoje } from '../fila.js'
 
 export const rotasNumeros = Router()
 
@@ -9,7 +10,8 @@ function montar(n) {
   const hoje = inicioDoDia()
   const enviadas = db.prepare('SELECT COUNT(*) c FROM mensagens WHERE numero_id = ? AND de_mim = 1 AND criado_em >= ?').get(n.id, hoje).c
   const recebidas = db.prepare('SELECT COUNT(*) c FROM mensagens WHERE numero_id = ? AND de_mim = 0 AND criado_em >= ?').get(n.id, hoje).c
-  return { ...n, ...wa.resumo(n.id), enviadas_hoje: enviadas, recebidas_hoje: recebidas }
+  const pausado = n.pausado_ate && n.pausado_ate > Date.now()
+  return { ...n, ...wa.resumo(n.id), enviadas_hoje: enviadas, recebidas_hoje: recebidas, auto_hoje: enviadasAutoHoje(n.id), limite_hoje: limiteDeHoje(n), pausado: !!pausado }
 }
 
 rotasNumeros.get('/', (req, res) => {
@@ -33,7 +35,9 @@ function pegar(req, res) {
 
 rotasNumeros.patch('/:id', async (req, res) => {
   const n = pegar(req, res); if (!n) return
-  const { nome, ativo } = req.body || {}
+  const { nome, ativo, limite_diario, aquecimento } = req.body || {}
+  if (limite_diario !== undefined) db.prepare('UPDATE numeros SET limite_diario = ? WHERE id = ?').run(Math.max(1, Math.min(2000, Number(limite_diario) || 200)), n.id)
+  if (typeof aquecimento === 'boolean') db.prepare('UPDATE numeros SET aquecimento = ? WHERE id = ?').run(aquecimento ? 1 : 0, n.id)
   if (typeof nome === 'string' && nome.trim()) db.prepare('UPDATE numeros SET nome = ? WHERE id = ?').run(nome.trim().slice(0, 40), n.id)
   if (typeof ativo === 'boolean' && ativo !== !!n.ativo) {
     db.prepare('UPDATE numeros SET ativo = ? WHERE id = ?').run(ativo ? 1 : 0, n.id)
@@ -55,6 +59,12 @@ rotasNumeros.post('/:id/reconectar', async (req, res) => {
   db.prepare('UPDATE numeros SET ativo = 1 WHERE id = ?').run(n.id)
   if (wa.temSessao(n.id)) await wa.ligar(n.id)
   else await wa.gerarQr(n.id)
+  res.json(montar(db.prepare('SELECT * FROM numeros WHERE id = ?').get(n.id)))
+})
+
+rotasNumeros.post('/:id/retomar', (req, res) => {
+  const n = pegar(req, res); if (!n) return
+  db.prepare('UPDATE numeros SET pausado_ate = NULL, motivo_pausa = NULL, falhas_seguidas = 0 WHERE id = ?').run(n.id)
   res.json(montar(db.prepare('SELECT * FROM numeros WHERE id = ?').get(n.id)))
 })
 
