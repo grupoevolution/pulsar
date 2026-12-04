@@ -91,30 +91,56 @@ function escolherNumero(item, p) {
 // ---------- executar os passos de uma mensagem ----------
 const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', mp4: 'video/mp4', mov: 'video/quicktime', ogg: 'audio/ogg; codecs=opus', mp3: 'audio/mpeg', m4a: 'audio/mp4', webm: 'audio/webm', pdf: 'application/pdf' }
 
+const BOTOES = ['pix', 'link', 'respostas']
+function lerMidia(p) {
+  const caminho = path.join(PASTA_MIDIA, String(p.arquivo || ''))
+  if (!p.arquivo || !caminho.startsWith(PASTA_MIDIA) || !fs.existsSync(caminho)) throw new Error('Arquivo do passo não encontrado (escolha a foto/vídeo de novo)')
+  const ext = path.extname(caminho).slice(1).toLowerCase()
+  return { buffer: fs.readFileSync(caminho), mime: MIME[ext] || 'application/octet-stream', nome: path.basename(caminho) }
+}
+
+// Monta a mensagem de botões de um passo (ou null se não tem como mandar botão)
+function botoesDoPasso(p, vars) {
+  const texto = preencher(p.texto || '', vars).trim()
+  if (p.tipo === 'pix') {
+    if (vars.pix) return { corpo: texto || 'Seu Pix está pronto:', rodape: p.rodape ? preencher(p.rodape, vars) : '', botoes: [{ tipo: 'copiar', texto: p.botao || 'Copiar código Pix', codigo: vars.pix }] }
+    if (vars.link) return { corpo: texto || 'Finalize seu pagamento:', botoes: [{ tipo: 'link', texto: p.botao_link || 'Pagar agora', url: vars.link }] }
+    return null
+  }
+  if (p.tipo === 'link') {
+    const url = preencher(p.url || '', vars).trim()
+    return url ? { corpo: texto || url, rodape: p.rodape || '', botoes: [{ tipo: 'link', texto: preencher(p.botao || 'Acessar', vars), url }] } : null
+  }
+  const opcoes = (p.opcoes || []).map((o) => preencher(o, vars).trim()).filter(Boolean).slice(0, 3)
+  return { corpo: texto || 'Escolha uma opção:', botoes: opcoes.map((o) => ({ tipo: 'resposta', texto: o, id: o })) }
+}
+
 export async function executarPassos(sock, conv, passos, vars, origem = 'automatico', filaId = null) {
   for (let i = 0; i < passos.length; i++) {
     const p = passos[i]
     if (i > 0) await delay(aleatorio(1800, 4200))
     if (p.tipo === 'espera') { await delay(Math.min(600, Number(p.segundos) || 5) * 1000); continue }
     const texto = preencher(p.texto || '', vars).trim()
-    if (p.tipo === 'texto') {
+    // Foto/vídeo logo antes de botões: vai tudo junto numa mensagem só (mídia em cima, texto e botões embaixo)
+    const prox = passos[i + 1]
+    if (['imagem', 'video'].includes(p.tipo) && prox && BOTOES.includes(prox.tipo)) {
+      const b = botoesDoPasso(prox, vars)
+      if (b) {
+        const m = lerMidia(p)
+        if (texto && !preencher(prox.texto || '', vars).trim()) b.corpo = texto
+        await enviarBotoes(sock, conv, { ...b, midia: { buffer: m.buffer, mime: m.mime } }, origem, filaId)
+        i++; continue
+      }
+    }
+    if (BOTOES.includes(p.tipo)) {
+      const b = botoesDoPasso(p, vars)
+      if (b) await enviarBotoes(sock, conv, b, origem, filaId)
+      else if (texto) await enviarTexto(sock, conv, texto, origem, filaId)
+    } else if (p.tipo === 'texto') {
       if (texto) await enviarTexto(sock, conv, texto, origem, filaId)
-    } else if (p.tipo === 'pix') {
-      if (vars.pix) await enviarBotoes(sock, conv, { corpo: texto || 'Seu Pix está pronto:', rodape: p.rodape ? preencher(p.rodape, vars) : '', botoes: [{ tipo: 'copiar', texto: p.botao || 'Copiar código Pix', codigo: vars.pix }] }, origem, filaId)
-      else if (vars.link) await enviarBotoes(sock, conv, { corpo: texto || 'Finalize seu pagamento:', botoes: [{ tipo: 'link', texto: p.botao_link || 'Pagar agora', url: vars.link }] }, origem, filaId)
-      else if (texto) await enviarTexto(sock, conv, texto, origem, filaId)
-    } else if (p.tipo === 'link') {
-      const url = preencher(p.url || '', vars).trim()
-      if (url) await enviarBotoes(sock, conv, { corpo: texto || url, rodape: p.rodape || '', botoes: [{ tipo: 'link', texto: preencher(p.botao || 'Acessar', vars), url }] }, origem, filaId)
-      else if (texto) await enviarTexto(sock, conv, texto, origem, filaId)
-    } else if (p.tipo === 'respostas') {
-      const opcoes = (p.opcoes || []).map((o) => preencher(o, vars).trim()).filter(Boolean).slice(0, 3)
-      await enviarBotoes(sock, conv, { corpo: texto || 'Escolha uma opção:', botoes: opcoes.map((o) => ({ tipo: 'resposta', texto: o, id: o })) }, origem, filaId)
     } else if (['imagem', 'video', 'audio'].includes(p.tipo)) {
-      const caminho = path.join(PASTA_MIDIA, String(p.arquivo || ''))
-      if (!p.arquivo || !caminho.startsWith(PASTA_MIDIA) || !fs.existsSync(caminho)) throw new Error('Arquivo do passo não encontrado')
-      const ext = path.extname(caminho).slice(1).toLowerCase()
-      await enviarMidia(sock, conv, { buffer: fs.readFileSync(caminho), mime: MIME[ext] || 'application/octet-stream', legenda: texto, visualizacaoUnica: !!p.unica, nomeArquivo: path.basename(caminho) }, origem, filaId)
+      const m = lerMidia(p)
+      await enviarMidia(sock, conv, { buffer: m.buffer, mime: m.mime, legenda: texto, visualizacaoUnica: !!p.unica, nomeArquivo: m.nome }, origem, filaId)
     }
   }
 }

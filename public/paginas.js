@@ -142,7 +142,7 @@ export function editorPassos(passos, alvo, aoMudar, variaveis = VARIAVEIS) {
     alvo.innerHTML = `
       <div class="variaveis"><span>Toque para inserir:</span>${variaveis.map((v) => `<button class="chip" data-var="${v}">${v}</button>`).join('')}
         <span>· Variações: <code class="chip" style="cursor:default">{Oi|Olá|Opa}</code> sorteia uma</span></div>
-      <div id="listaPassos">${passos.map((p, i) => passoHtml(p, i, passos.length)).join('')}</div>
+      <div id="listaPassos">${passos.map((p, i) => passoHtml(p, i, passos.length, passos[i + 1]?.tipo)).join('')}</div>
       <div class="add-passos">${Object.entries(TIPOS_PASSO).map(([k, t]) => `<button class="btn" data-add="${k}">${icone('mais')}${t.nome}</button>`).join('')}</div>`
     alvo.querySelectorAll('[data-var]').forEach((b) => b.onclick = (e) => {
       e.preventDefault()
@@ -186,7 +186,7 @@ export function editorPassos(passos, alvo, aoMudar, variaveis = VARIAVEIS) {
   desenhar()
 }
 
-function passoHtml(p, i, total) {
+function passoHtml(p, i, total, proxTipo) {
   const t = TIPOS_PASSO[p.tipo] || { nome: p.tipo, icone: 'texto' }
   const area = (ph) => `<textarea data-i="${i}" data-campo="texto" placeholder="${ph}">${esc(p.texto || '')}</textarea>`
   let corpo = ''
@@ -199,6 +199,7 @@ function passoHtml(p, i, total) {
     corpo = `<div class="passo-midia">${url ? (p.tipo === 'imagem' ? `<img src="${url}">` : p.tipo === 'video' ? `<video src="${url}" muted></video>` : `<audio src="${url}" controls style="height:36px"></audio>`) : ''}
       <label class="btn pequeno">${icone('clipe')}${url ? 'Trocar arquivo' : 'Escolher arquivo'}<input type="file" hidden data-arquivo="${i}" accept="${p.tipo === 'imagem' ? 'image/*' : p.tipo === 'video' ? 'video/*' : 'audio/*'}"></label></div>
       ${p.tipo !== 'audio' ? `<input type="text" data-i="${i}" data-campo="texto" value="${esc(p.texto || '')}" placeholder="Legenda (opcional)">
+      ${['pix', 'link', 'respostas'].includes(proxTipo) ? `<div class="dica">Vai junto com os botões abaixo, numa mensagem só: ${p.tipo === 'video' ? 'vídeo' : 'foto'} em cima, texto e botões embaixo. O texto que aparece é o dos botões. Visualização única não vale aqui.</div>` : ''}
       <label class="manter" style="margin-top:8px"><input type="checkbox" data-i="${i}" data-campo="unica" ${p.unica ? 'checked' : ''}><span class="caixa"></span>Visualização única</label>` : '<div class="dica">O áudio chega como se você tivesse gravado na hora.</div>'}`
   }
   if (p.tipo === 'espera') corpo = `<div style="display:flex;align-items:center;gap:10px"><input type="number" min="1" max="600" style="max-width:110px" data-i="${i}" data-campo="segundos" value="${p.segundos || 10}"><span style="color:var(--texto-2);font-size:13px">segundos antes da próxima mensagem</span></div>`

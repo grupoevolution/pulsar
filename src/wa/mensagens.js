@@ -3,7 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
 import { spawn } from 'child_process'
-import { downloadMediaMessage, jidNormalizedUser, delay, generateWAMessageFromContent } from 'baileys'
+import { downloadMediaMessage, jidNormalizedUser, delay, generateWAMessageFromContent, prepareWAMessageMedia } from 'baileys'
 import { db } from '../db.js'
 import { PASTA_MIDIA } from '../config.js'
 import { avisar, barramento } from '../eventos.js'
@@ -216,7 +216,8 @@ export async function enviarMidia(sock, conv, { buffer, mime, nomeArquivo, legen
 
 // Botões (formato "embrulhado", o que funcionou no iPhone e no Android no nosso teste).
 // botoes: [{ tipo: 'copiar', texto, codigo } | { tipo: 'link', texto, url } | { tipo: 'resposta', texto, id }]
-export async function enviarBotoes(sock, conv, { corpo, rodape, botoes }, origem = 'automatico', filaId = null) {
+// midia (opcional): { buffer, mime } -> foto/vídeo em cima, texto embaixo e os botões, tudo numa mensagem só
+export async function enviarBotoes(sock, conv, { corpo, rodape, botoes, midia }, origem = 'automatico', filaId = null) {
   const buttons = botoes.map((b) => {
     if (b.tipo === 'copiar') return { name: 'cta_copy', buttonParamsJson: JSON.stringify({ display_text: b.texto, copy_code: b.codigo }) }
     if (b.tipo === 'link') return { name: 'cta_url', buttonParamsJson: JSON.stringify({ display_text: b.texto, url: b.url, merchant_url: b.url }) }
@@ -228,6 +229,12 @@ export async function enviarBotoes(sock, conv, { corpo, rodape, botoes }, origem
     header: { title: '', hasMediaAttachment: false },
     nativeFlowMessage: { buttons, messageParamsJson: '' }
   }
+  let tipoMidia = null
+  if (midia) {
+    tipoMidia = midia.mime.startsWith('video/') ? 'video' : 'image'
+    const prep = await prepareWAMessageMedia({ [tipoMidia]: midia.buffer, mimetype: midia.mime }, { upload: sock.waUploadToServer })
+    interactiveMessage.header = { title: '', hasMediaAttachment: true, ...(tipoMidia === 'video' ? { videoMessage: prep.videoMessage } : { imageMessage: prep.imageMessage }) }
+  }
   const conteudo = { viewOnceMessage: { message: { messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 }, interactiveMessage } } }
   await simularDigitando(sock, conv.jid, Math.min(4500, 900 + corpo.length * 30))
   const msg = generateWAMessageFromContent(conv.jid, conteudo, { userJid: sock.user.id })
@@ -236,7 +243,12 @@ export async function enviarBotoes(sock, conv, { corpo, rodape, botoes }, origem
     messageId: msg.key.id,
     additionalNodes: [{ tag: 'biz', attrs: {}, content: [{ tag: 'interactive', attrs: { type: 'native_flow', v: '1' }, content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }] }] }]
   })
-  return registrarEnviada(conv, conv.numero_id, msg, { tipo: 'texto', texto: corpo + '\n' + botoes.map((b) => `[${b.texto}]`).join(' '), origem, filaId })
+  const texto = corpo + '\n' + botoes.map((b) => `[${b.texto}]`).join(' ')
+  if (midia) {
+    const arq = guardarArquivo(conv.numero_id, midia.buffer, midia.mime)
+    return registrarEnviada(conv, conv.numero_id, msg, { tipo: tipoMidia === 'video' ? 'video' : 'imagem', texto, midia: arq, mime: midia.mime, origem, filaId })
+  }
+  return registrarEnviada(conv, conv.numero_id, msg, { tipo: 'texto', texto, origem, filaId })
 }
 
 // Confirma leitura (dois tracinhos azuis) quando você abre a conversa no painel
