@@ -12,6 +12,13 @@ export function normalizarTelefone(valor) {
   return d
 }
 
+// Chave para juntar o mesmo cliente: celular antigo sem o 9 (55 + DDD + 8 dígitos) ganha o 9
+export function chaveTelefone(tel) {
+  const d = String(tel || '')
+  if (d.length === 12 && d.startsWith('55') && '6789'.includes(d[4])) return d.slice(0, 4) + '9' + d.slice(4)
+  return d
+}
+
 export const primeiroNome = (nome) => {
   const p = String(nome || '').trim().split(/\s+/)[0] || ''
   return p ? p[0].toUpperCase() + p.slice(1).toLowerCase() : ''

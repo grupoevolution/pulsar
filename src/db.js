@@ -126,6 +126,33 @@ colunaNova('numeros', 'falhas_seguidas', 'INTEGER NOT NULL DEFAULT 0')
 colunaNova('mensagens', 'fila_id', 'INTEGER')
 db.exec('CREATE INDEX IF NOT EXISTS conversas_tel ON conversas(telefone)')
 
+// Listas de clientes: vendas importadas das planilhas + listas salvas
+db.exec(`
+CREATE TABLE IF NOT EXISTS importacoes (
+  id INTEGER PRIMARY KEY, arquivo TEXT, gateway TEXT, linhas INTEGER, novas INTEGER, atualizadas INTEGER,
+  sem_telefone INTEGER, contatos INTEGER, criado_em INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS historico (
+  id INTEGER PRIMARY KEY,
+  gateway TEXT NOT NULL, codigo TEXT NOT NULL,
+  telefone TEXT NOT NULL, chave TEXT NOT NULL,
+  nome TEXT, email TEXT, produto TEXT, valor REAL, status TEXT, metodo TEXT,
+  criado_em INTEGER, pago_em INTEGER, importacao_id INTEGER,
+  UNIQUE(gateway, codigo)
+);
+CREATE INDEX IF NOT EXISTS historico_chave ON historico(chave);
+CREATE INDEX IF NOT EXISTS historico_produto ON historico(produto);
+CREATE TABLE IF NOT EXISTS listas (
+  id INTEGER PRIMARY KEY, nome TEXT NOT NULL, filtros TEXT, criado_em INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lista_contatos (
+  lista_id INTEGER NOT NULL REFERENCES listas(id) ON DELETE CASCADE,
+  telefone TEXT NOT NULL,
+  PRIMARY KEY (lista_id, telefone)
+);
+CREATE INDEX IF NOT EXISTS vendas_tel ON vendas(telefone);
+`)
+
 export const agora = () => Date.now()
 
 // Começo do dia de hoje no horário de Brasília (o container roda com TZ=America/Sao_Paulo)
