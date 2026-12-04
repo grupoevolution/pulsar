@@ -9,6 +9,7 @@ import { conectarPainel } from './eventos.js'
 import { rotasNumeros } from './rotas/numeros.js'
 import { rotasConversas } from './rotas/conversas.js'
 import { iniciarTodos } from './wa/gerenciador.js'
+import { rotasListas } from './rotas/listas.js'
 import { rotasAutomacoes, rotasWebhook } from './rotas/automacoes.js'
 import { iniciarFila } from './fila.js'
 import './automacoes.js'
@@ -47,6 +48,7 @@ app.use('/api', exigirLogin)
 app.get('/api/stream', conectarPainel)
 app.use('/api/numeros', rotasNumeros)
 app.use('/api/conversas', rotasConversas)
+app.use('/api', rotasListas)
 app.use('/api', rotasAutomacoes)
 
 // Fotos, áudios e vídeos das conversas (só para quem está logado)
