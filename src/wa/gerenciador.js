@@ -65,7 +65,7 @@ export async function ligar(id) {
     qrTimeout: 45_000,
     emitOwnEvents: false,
     syncFullHistory: false,
-    shouldSyncHistoryMessage: (m) => m?.syncType === 3,
+    shouldSyncHistoryMessage: () => false, // proteção contra falha GHSA-qvv5-jq5g-4cgg (Baileys < rc12)
     shouldIgnoreJid: (jid) => isJidGroup(jid) || isJidBroadcast(jid) || isJidNewsletter(jid),
     transactionOpts: { maxCommitRetries: 10, delayBetweenTriesMs: 3000 }
   })
@@ -106,7 +106,9 @@ export async function ligar(id) {
     }
   })
 
-  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+  sock.ev.on('messages.upsert', async ({ messages, type, requestId }) => {
+    // Proteção (GHSA-qvv5-jq5g-4cgg): mensagens "reenviadas sob pedido" podem ser falsificadas, então são ignoradas
+    if (requestId) return
     if (type !== 'notify' && type !== 'append') return
     for (const m of messages) {
       try { await salvarRecebida(id, sock, m) } catch (e) { console.error('[pulsar] erro ao salvar mensagem', e.message) }

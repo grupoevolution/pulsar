@@ -24,6 +24,7 @@ Sistema de WhatsApp para vendas de produtos digitais (Kirvano e PerfectPay). Fei
 | 2026-12-03 | Foto/vídeo de visualização única: funciona (`viewOnce: true`) | Testado. |
 | 2026-12-04 | Banco: **SQLite** (arquivo no volume) | Leve, sem serviço extra. |
 | 2026-12-04 | Painel sem framework (HTML + CSS + JS puro, sem build) | Leve e simples de manter. |
+| 2026-12-04 | **Falha de segurança no Baileys rc.9** (GHSA-qvv5-jq5g-4cgg, crítica: mensagens falsificadas). Paliativo aplicado: ignorar `messages.upsert` com `requestId` e `shouldSyncHistoryMessage: () => false` | Corrigida só a partir da 7.0.0-rc12 / 7.0.0. **PENDENTE: testar 7.0.x (conexão estável por vários minutos + botões iPhone/Android) e trocar.** |
 | 2026-12-04 | Status (stories): **desligado de fábrica** | No sistema antigo derrubou números. Testar com 1 número e mostrar o risco antes. NÃO testar no número principal dele. |
 
 ## Estado atual (o que já existe)
@@ -82,6 +83,7 @@ Sem `PAINEL_SENHA`, o sistema cria uma senha temporária em `data/.senha-tempora
 - Domínio com HTTPS (o EasyPanel faz). Gravar áudio no navegador exige HTTPS.
 
 ## Cuidados
+- Build no EasyPanel precisa de python3/make/g++ (o better-sqlite3 compila lá) e de git (libsignal). Já está no Dockerfile.
 - Dockerfile em 2 etapas: a 1ª tem git + ferramentas de compilação, porque o Baileys baixa o `libsignal` direto do GitHub (o package-lock aponta por SSH; o Dockerfile troca para HTTPS). Sem isso o build quebra no `npm ci`.
 - Nunca atualizar o Baileys sem testar conexão por alguns minutos + botões no iPhone e no Android.
 - `data/` nunca vai pro git (tem as sessões do WhatsApp = acesso aos números).
