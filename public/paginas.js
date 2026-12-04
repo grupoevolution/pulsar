@@ -137,10 +137,10 @@ const TIPOS_PASSO = {
 const VARIAVEIS = ['{nome}', '{produto}', '{valor}', '{pix}', '{link}', '{email}']
 let campoAtivo = null
 
-export function editorPassos(passos, alvo, aoMudar) {
+export function editorPassos(passos, alvo, aoMudar, variaveis = VARIAVEIS) {
   const desenhar = () => {
     alvo.innerHTML = `
-      <div class="variaveis"><span>Toque para inserir:</span>${VARIAVEIS.map((v) => `<button class="chip" data-var="${v}">${v}</button>`).join('')}
+      <div class="variaveis"><span>Toque para inserir:</span>${variaveis.map((v) => `<button class="chip" data-var="${v}">${v}</button>`).join('')}
         <span>· Variações: <code class="chip" style="cursor:default">{Oi|Olá|Opa}</code> sorteia uma</span></div>
       <div id="listaPassos">${passos.map((p, i) => passoHtml(p, i, passos.length)).join('')}</div>
       <div class="add-passos">${Object.entries(TIPOS_PASSO).map(([k, t]) => `<button class="btn" data-add="${k}">${icone('mais')}${t.nome}</button>`).join('')}</div>`
@@ -553,4 +553,164 @@ async function importarPlanilha() {
       b.textContent = 'Importado'; aviso('Planilha importada')
     } catch (e) { aviso(e.message, 'erro'); b.disabled = false; b.textContent = 'Importar' }
   }
+}
+
+// ===================== DISPAROS =====================
+let dadosDisp = null
+const ST_DISP = { rodando: ['conectado', 'Enviando'], pausado: ['desligado', 'Pausado'], concluido: ['conectado', 'Concluído'] }
+
+export function atualizarDisparosAoVivo() {
+  if (location.hash.includes('disparos') && $('#listaDisparos') && $('#modal').classList.contains('escondido')) desenharDisparos()
+}
+
+export async function desenharDisparos() {
+  const pg = $('#pagina')
+  try { dadosDisp = await api('GET', '/api/disparos') } catch (e) { return aviso(e.message, 'erro') }
+  const { disparos, chips, ritmo } = dadosDisp
+  const n = (x) => Number(x || 0).toLocaleString('pt-BR')
+  pg.innerHTML = `
+    <div class="topo subir"><div><h1>Disparos</h1><p>Mensagens para uma lista, aos poucos e com rodízio. A 2ª mensagem só vai para quem responder.</p></div>
+      <button class="btn primario" id="btnNovoDisp">${icone('mais')}Novo disparo</button></div>
+    <div class="secao subir" style="--d:.04s">
+      <div class="secao-titulo">${icone('celular')}<h2>Chips de disparo</h2><span class="espaco"></span><button class="btn pequeno" id="btnChips">${icone('engrenagem')}Escolher chips</button></div>
+      ${chips.length ? `<div class="chips-linha">${chips.map((c) => `<div class="chip-num ${c.conectado && !c.pausado ? 'on' : ''}"><i></i><b>${esc(c.nome)}</b><small>${c.hoje}/${c.limite} hoje${c.pausado ? ' · pausado' : !c.conectado ? ' · desconectado' : ''}</small></div>`).join('')}</div>
+        <p class="secao-sub" style="margin:8px 0 0">Ritmo atual: até <b>${n(ritmo)}</b> contatos novos por dia, entre ${lerHoras()}. Para ir mais rápido, conecte mais chips (nunca aumente muito o limite de um chip só).</p>`
+      : `<div class="aviso-caixa">${icone('alerta')}<div>Nenhum chip liberado ainda. Toque em <b>Escolher chips</b> e marque os números que podem disparar. <b>Deixe o seu número principal de fora</b>: se um chip for bloqueado, os outros e o principal continuam funcionando.</div></div>`}
+    </div>
+    <div id="listaDisparos" class="subir" style="--d:.08s">
+      ${disparos.length ? disparos.map(cartaoDisparo).join('') : `<div class="vazio">${icone('disparo')}<h3>Nenhum disparo ainda</h3><p>1. Na tela Listas, filtre quem você quer (ex.: Compraram) e salve como lista.<br>2. Aqui, crie o disparo para essa lista.</p></div>`}
+    </div>`
+  $('#btnNovoDisp').onclick = () => editarDisparo()
+  $('#btnChips').onclick = escolherChips
+  pg.querySelectorAll('[data-disp]').forEach((b) => b.onclick = () => acaoDisparo(b.dataset.disp, Number(b.dataset.id)))
+}
+
+let horasCache = '8h e 22h'
+function lerHoras() { return horasCache }
+api('GET', '/api/ajustes').then((a) => { horasCache = `${a.protecao.hora_inicio}h e ${a.protecao.hora_fim}h` }).catch(() => {})
+
+function cartaoDisparo(d) {
+  const n = (x) => Number(x || 0).toLocaleString('pt-BR')
+  const [cls, rot] = ST_DISP[d.status] || ['desligado', d.status]
+  const feito = d.total - d.faltam
+  return `<div class="disparo ${d.status}">
+    <div class="disparo-topo"><div style="flex:1;min-width:0"><h3>${esc(d.nome)}</h3><div class="sub">Lista: ${esc(d.lista_nome || 'apagada')} · ${n(d.total)} contatos · ${d.etapas.length} etapa${d.etapas.length > 1 ? 's' : ''}</div></div>
+      <span class="pilula ${cls}"><i></i>${rot}</span></div>
+    <div class="progresso"><i style="width:${d.total ? Math.max(1, (feito / d.total) * 100) : 0}%"></i></div>
+    <div class="progresso-legenda"><span>${n(feito)} de ${n(d.total)} processados${d.hoje ? ` · ${n(d.hoje)} hoje` : ''}</span><span>${d.status !== 'concluido' && d.faltam ? (d.dias_restantes ? `faltam ${n(d.faltam)} · ~${n(d.dias_restantes)} dia${d.dias_restantes > 1 ? 's' : ''}` : `faltam ${n(d.faltam)}`) : ''}</span></div>
+    <div class="disparo-dados">
+      <div class="mini"><b>${n(d.enviados)}</b><span>receberam</span></div>
+      <div class="mini"><b>${n(d.responderam)}</b><span>responderam ${d.enviados ? `(${pct(d.responderam, d.enviados)})` : ''}</span></div>
+      <div class="mini"><b>${n(d.receberam_etapa2)}</b><span>receberam a 2ª</span></div>
+      <div class="mini"><b>${n(d.nao)}</b><span>disseram não</span></div>
+      <div class="mini"><b>${n(d.sem_whatsapp)}</b><span>sem WhatsApp</span></div>
+      <div class="mini"><b>${n(d.bloqueados + d.erros)}</b><span>bloq./erro</span></div>
+    </div>
+    <div class="disparo-acoes">
+      ${d.status === 'rodando' ? `<button class="btn pequeno" data-disp="pausar" data-id="${d.id}">${icone('pausa')}Pausar</button>`
+        : d.status === 'pausado' ? `<button class="btn pequeno primario" data-disp="iniciar" data-id="${d.id}">${icone('play')}${d.iniciado_em ? 'Continuar' : 'Começar'}</button>` : ''}
+      <button class="btn pequeno" data-disp="respostas" data-id="${d.id}">${icone('resposta')}Ver respostas</button>
+      <button class="btn pequeno" data-disp="editar" data-id="${d.id}">${icone('lapis')}Mensagens</button>
+      <span class="espaco"></span>
+      <button class="btn-icone" data-disp="excluir" data-id="${d.id}" title="Excluir">${icone('lixo')}</button>
+    </div></div>`
+}
+
+async function acaoDisparo(acao, id) {
+  const d = dadosDisp.disparos.find((x) => x.id === id)
+  try {
+    if (acao === 'iniciar') { await api('POST', `/api/disparos/${id}/iniciar`); aviso('Disparo começou. As mensagens saem aos poucos.') }
+    if (acao === 'pausar') { await api('POST', `/api/disparos/${id}/pausar`); aviso('Pausado. Quem responder ainda recebe a próxima etapa.') }
+    if (acao === 'editar') return editarDisparo(d)
+    if (acao === 'respostas') return verRespostas(d)
+    if (acao === 'excluir') {
+      if (!await confirmar('Excluir disparo?', `"${d.nome}" para de enviar e some da lista. As conversas continuam na tela Conversas.`, 'Excluir')) return
+      await api('DELETE', `/api/disparos/${id}`)
+    }
+  } catch (e) { aviso(e.message, 'erro') }
+  desenharDisparos()
+}
+
+async function escolherChips() {
+  const numeros = await api('GET', '/api/numeros')
+  abrirModal(`<h2>Chips de disparo</h2><p class="sub">Marque os números que podem disparar e quantos contatos novos cada um fala por dia. Chip novo: 30–50. Chip aquecido há semanas: até 100–150.</p>
+    <div class="lista-checks" style="max-height:none">${numeros.map((x) => `<div class="cel-cliente" style="display:flex;align-items:center;gap:10px;padding:8px 4px">
+      <label class="manter" style="margin:0;flex:1;min-width:0"><input type="checkbox" data-chip="${x.id}" ${x.disparos ? 'checked' : ''}><span class="caixa"></span><span><b>${esc(x.nome)}</b> <small style="color:var(--texto-3)">${x.telefone ? telefoneBonito(x.telefone) : ''} · ${x.estado === 'conectado' ? 'conectado' : 'desconectado'}</small></span></label>
+      <input type="number" min="1" max="500" data-lim="${x.id}" value="${x.limite_disparo || 40}" style="width:76px;background:rgba(7,6,13,.6);border:1px solid var(--borda);border-radius:10px;padding:8px;color:var(--texto-1)"><small style="color:var(--texto-3)">/dia</small></div>`).join('') || '<p class="vazio-mini">Nenhum número. Adicione na tela Números.</p>'}</div>
+    <div class="modal-botoes"><button class="btn" id="cChips">Cancelar</button><button class="btn primario" id="okChips">Salvar</button></div>`)
+  $('#cChips').onclick = fecharModal
+  $('#okChips').onclick = async () => {
+    try {
+      for (const x of numeros) {
+        await api('PATCH', `/api/numeros/${x.id}`, { disparos: $(`[data-chip="${x.id}"]`).checked, limite_disparo: Number($(`[data-lim="${x.id}"]`).value) })
+      }
+      fecharModal(); aviso('Chips salvos'); desenharDisparos()
+    } catch (e) { aviso(e.message, 'erro') }
+  }
+}
+
+function editarDisparo(d) {
+  const novo = !d
+  const etapas = JSON.parse(JSON.stringify(d ? d.etapas : dadosDisp.padrao))
+  const listas = dadosDisp.listas
+  const desenharEtapas = () => {
+    $('#etapas').innerHTML = etapas.map((e, i) => `${i ? `<div class="etapa-seta">${icone('baixo')}Só se o cliente responder (qualquer coisa, menos "Não" ou "SAIR")</div>` : ''}
+      <div class="etapa"><div class="etapa-cabeca"><span class="num-etapa">${i + 1}</span><b>${i === 0 ? 'Primeira mensagem' : `Etapa ${i + 1}`}</b><small>${i === 0 ? 'vai para todos da lista' : 'vai pelo mesmo número, em segundos'}</small><span class="espaco"></span>
+        <button class="btn pequeno" data-testar="${i}">${icone('play')}Testar</button>${i > 0 ? `<button class="btn-icone" data-tirar-etapa="${i}" title="Remover etapa">${icone('lixo')}</button>` : ''}</div>
+        <div id="etapa${i}"></div></div>`).join('')
+      + (etapas.length < 4 ? `<button class="btn" id="maisEtapa">${icone('mais')}Adicionar etapa ${etapas.length + 1}</button>` : '')
+    etapas.forEach((e, i) => editorPassos(e.passos, $(`#etapa${i}`), null, ['{nome}', '{produto}', '{email}']))
+    $('#maisEtapa')?.addEventListener('click', (ev) => { ev.preventDefault(); etapas.push({ passos: [{ tipo: 'texto', texto: '' }] }); desenharEtapas() })
+    $('#modalCaixa').querySelectorAll('[data-tirar-etapa]').forEach((b) => b.onclick = (ev) => { ev.preventDefault(); etapas.splice(Number(b.dataset.tirarEtapa), 1); desenharEtapas() })
+    $('#modalCaixa').querySelectorAll('[data-testar]').forEach((b) => b.onclick = async (ev) => {
+      ev.preventDefault()
+      const tel = $('#dTel').value
+      if (!tel) { $('#dTel').focus(); return aviso('Coloque seu WhatsApp para testar', 'erro') }
+      localStorage.setItem('pulsar_tel_teste', tel)
+      try { await api('POST', '/api/disparos/teste', { telefone: tel, etapas, etapa: Number(b.dataset.testar) }); aviso('Teste na fila. Chega em alguns segundos.') } catch (e) { aviso(e.message, 'erro') }
+    })
+  }
+  abrirModal(`<h2>${novo ? 'Novo disparo' : 'Mensagens do disparo'}</h2>
+    <p class="sub">A 1ª mensagem vai sem link, com botões de resposta. Quem tocar em "Sim" (ou responder qualquer coisa) recebe a próxima etapa na hora. Quem não responde não recebe mais nada: isso protege os chips.</p>
+    <div class="form-grade">
+      <label class="campo"><span>Nome do disparo</span><input id="dNome" maxlength="60" value="${esc(d?.nome || 'Novo endereço de acesso')}"></label>
+      ${novo ? `<label class="campo"><span>Para qual lista</span><select id="dLista">${listas.length ? listas.map((l) => `<option value="${l.id}">${esc(l.nome)} (${l.total.toLocaleString('pt-BR')})</option>`).join('') : '<option value="">Nenhuma lista. Crie na tela Listas.</option>'}</select></label>` : ''}
+    </div>
+    <div id="etapas"></div>
+    <div class="teste-linha"><input id="dTel" inputmode="tel" placeholder="Seu WhatsApp para testar (DDD + número)" value="${esc(localStorage.getItem('pulsar_tel_teste') || '')}"></div>
+    <div class="modal-botoes"><button class="btn" id="dCancelar">Cancelar</button>
+      ${novo ? `<button class="btn" id="dSalvar">Salvar pausado</button><button class="btn primario" id="dComecar">${icone('play')}Salvar e começar</button>` : '<button class="btn primario" id="dSalvar">Salvar</button>'}</div>`)
+  $('#modalCaixa').classList.add('larga')
+  desenharEtapas()
+  $('#dCancelar').onclick = fecharModal
+  const salvar = async (iniciar) => {
+    try {
+      if (novo) {
+        const r = await api('POST', '/api/disparos', { nome: $('#dNome').value, lista_id: Number($('#dLista').value), etapas, iniciar: false })
+        if (iniciar) await api('POST', `/api/disparos/${r.id}/iniciar`)
+        aviso(iniciar ? `Disparo começou para ${r.total.toLocaleString('pt-BR')} contatos` : 'Disparo salvo (pausado)')
+      } else {
+        await api('PUT', `/api/disparos/${d.id}`, { nome: $('#dNome').value, etapas }); aviso('Mensagens salvas')
+      }
+      fecharModal(); desenharDisparos()
+    } catch (e) { aviso(e.message, 'erro'); if (novo && iniciar) desenharDisparos() }
+  }
+  $('#dSalvar').onclick = () => salvar(false)
+  $('#dComecar')?.addEventListener('click', () => salvar(true))
+}
+
+const ST_DC = { aguardando: ['cinza', 'Aguardando'], na_fila: ['violeta', 'Na fila'], enviado: ['ambar', 'Sem resposta'], respondeu: ['verde', 'Respondeu'], concluido: ['verde', 'Recebeu tudo'], nao: ['rosa', 'Disse não'], sem_whatsapp: ['cinza', 'Sem WhatsApp'], bloqueado: ['rosa', 'Bloqueado'], erro: ['rosa', 'Erro'] }
+async function verRespostas(d, filtro = 'responderam') {
+  let lista = []
+  try { lista = await api('GET', `/api/disparos/${d.id}/contatos?status=${filtro}`) } catch (e) { return aviso(e.message, 'erro') }
+  abrirModal(`<h2>${esc(d.nome)}</h2>
+    <div class="abas" style="margin:10px 0">${[['responderam', 'Responderam'], ['', 'Receberam'], ['nao', 'Disseram não'], ['sem_whatsapp', 'Sem WhatsApp'], ['erro', 'Erros']].map(([v, t]) => `<button class="aba ${v === filtro ? 'ativa' : ''}" data-f="${v}">${t}</button>`).join('')}</div>
+    ${lista.length ? `<div class="tabela-wrap"><table class="tabela" style="min-width:0"><tbody>${lista.map((c) => `<tr><td class="cel-cliente"><div>${telefoneBonito(c.telefone)}</div><div>${c.numero_nome ? 'via ' + esc(c.numero_nome) : ''}${c.respondeu_em ? ' · ' + dataHora(c.respondeu_em) : c.enviado_em ? ' · ' + dataHora(c.enviado_em) : ''}</div></td>
+      <td>${c.resposta ? `<div class="cel-produtos" style="max-width:200px">"${esc(c.resposta)}"</div>` : ''}</td><td>${tag(ST_DC, c.status)}</td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="vazio-mini">Ninguém aqui ainda.</p>'}
+    <p class="sub" style="margin:10px 0 0">As conversas completas ficam na tela Conversas.</p>
+    <div class="modal-botoes"><button class="btn" id="fResp">Fechar</button></div>`)
+  $('#modalCaixa').classList.add('larga')
+  $('#fResp').onclick = fecharModal
+  $('#modalCaixa').querySelectorAll('[data-f]').forEach((b) => b.onclick = () => verRespostas(d, b.dataset.f))
 }

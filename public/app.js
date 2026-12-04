@@ -1,6 +1,6 @@
 // Pulsar — painel (sem framework, leve)
 import { icone, marca } from './icones.js'
-import { desenharListas, desenharAutomacoes, desenharResultados, desenharAjustes, atualizarAutomacoesAoVivo, modalBotao } from './paginas.js'
+import { desenharDisparos, atualizarDisparosAoVivo, desenharListas, desenharAutomacoes, desenharResultados, desenharAjustes, atualizarAutomacoesAoVivo, modalBotao } from './paginas.js'
 
 const $ = (s, el = document) => el.querySelector(s)
 const CORES = ['#8C7BEF', '#34D399', '#F5B766', '#EF7C99', '#5BC0EB', '#C9BBFF', '#FF9F68', '#7EE0C3', '#F472B6', '#A3E635']
@@ -123,11 +123,11 @@ const PAGINAS = [
   { id: 'numeros', nome: 'Números', icone: 'celular' },
   { id: 'automacoes', nome: 'Automações', icone: 'raio' },
   { id: 'listas', nome: 'Listas', icone: 'lista' },
+  { id: 'disparos', nome: 'Disparos', icone: 'disparo' },
   { id: 'resultados', nome: 'Resultados', icone: 'grafico' },
   { id: 'ajustes', nome: 'Ajustes', icone: 'engrenagem' }
 ]
 const EM_BREVE = [
-  { nome: 'Disparos', icone: 'disparo' },
   { nome: 'Palavra-chave', icone: 'resposta' }
 ]
 
@@ -143,7 +143,14 @@ function desenharMenu() {
   $('#menu').innerHTML = PAGINAS.map(item).join('')
     + '<div class="menu-titulo">Em breve</div>'
     + EM_BREVE.map((p) => `<div class="menu-item breve">${icone(p.icone)}<span>${p.nome}</span></div>`).join('')
-  $('#menuCelular').innerHTML = PAGINAS.map(item).join('')
+  const principais = ['conversas', 'numeros', 'disparos', 'automacoes']
+  const outras = PAGINAS.filter((p) => !principais.includes(p.id))
+  $('#menuCelular').innerHTML = PAGINAS.filter((p) => principais.includes(p.id)).map(item).join('')
+    + `<button class="menu-item ${outras.some((p) => p.id === atual) ? 'ativo' : ''}" id="btnMais">${icone('fila')}<span>Mais</span></button>`
+  $('#btnMais').onclick = () => {
+    abrirModal(`<h2>Menu</h2><div class="lista-checks" style="max-height:none">${outras.map((p) => `<a href="#/${p.id}" class="menu-item ${p.id === atual ? 'ativo' : ''}" data-fechar>${icone(p.icone)}<span>${p.nome}</span></a>`).join('')}</div>`)
+    $('#modalCaixa').querySelectorAll('[data-fechar]').forEach((a) => a.addEventListener('click', fecharModal))
+  }
 }
 
 window.addEventListener('hashchange', () => { desenharMenu(); desenharPagina() })
@@ -177,6 +184,8 @@ function ligarTempoReal() {
   const vivo = () => { clearTimeout(timerAuto); timerAuto = setTimeout(atualizarAutomacoesAoVivo, 600) }
   fonte.addEventListener('fila', vivo)
   fonte.addEventListener('venda', vivo)
+  let timerDisp = null
+  fonte.addEventListener('disparo', () => { clearTimeout(timerDisp); timerDisp = setTimeout(atualizarDisparosAoVivo, 1500) })
   fonte.addEventListener('status', (e) => {
     const s = JSON.parse(e.data)
     const m = estado.mensagens.find((x) => x.id === s.id)
@@ -214,6 +223,7 @@ function desenharPagina() {
   if (p === 'numeros') { desenharNumeros(); carregarNumeros() }
   else if (p === 'automacoes') desenharAutomacoes()
   else if (p === 'listas') desenharListas()
+  else if (p === 'disparos') desenharDisparos()
   else if (p === 'resultados') desenharResultados()
   else if (p === 'ajustes') desenharAjustes()
   else desenharConversas()
@@ -315,15 +325,17 @@ function renomear(n) {
 
 function limitesNumero(n) {
   abrirModal(`<h2>Proteção de ${esc(n.nome)}</h2><p class="sub">Quantas mensagens automáticas este número pode mandar por dia. Mensagens que você manda na Conversa não contam.</p>
-    <form id="fLim"><label class="campo"><span>Limite por dia</span><input name="limite" type="number" min="1" max="2000" value="${n.limite_diario || 200}" required></label>
+    <form id="fLim"><label class="campo"><span>Limite por dia (automações + disparos)</span><input name="limite" type="number" min="1" max="2000" value="${n.limite_diario || 200}" required></label>
     <label class="manter"><input type="checkbox" name="aquecimento" ${n.aquecimento ? 'checked' : ''}><span class="caixa"></span>Aquecimento (começa com 20/dia e sobe 15 por dia)</label>
-    <p class="sub" style="margin:10px 0 0">Hoje o limite está em <b>${n.limite_hoje}</b>. Número novo ou que já levou bloqueio: deixe o aquecimento ligado.</p>
+    <p class="sub" style="margin:10px 0 14px">Hoje o limite está em <b>${n.limite_hoje}</b>. Número novo ou que já levou bloqueio: deixe o aquecimento ligado.</p>
+    <label class="manter"><input type="checkbox" name="disparos" ${n.disparos ? 'checked' : ''}><span class="caixa"></span>Usar este número em disparos</label>
+    <label class="campo" style="margin-top:10px"><span>Contatos novos de disparo por dia</span><input name="limite_disparo" type="number" min="1" max="500" value="${n.limite_disparo || 40}"><small>Sugestão: 30–50 em chip novo, até 100–150 em chip aquecido há semanas. Deixe o seu número principal fora dos disparos.</small></label>
     <div class="modal-botoes"><button type="button" class="btn" id="cLim">Cancelar</button><button class="btn primario">Salvar</button></div></form>`)
   $('#cLim').onclick = fecharModal
   $('#fLim').onsubmit = async (e) => {
     e.preventDefault()
     const f = new FormData(e.target)
-    try { await api('PATCH', `/api/numeros/${n.id}`, { limite_diario: Number(f.get('limite')), aquecimento: f.get('aquecimento') === 'on' }); fecharModal(); aviso('Salvo'); carregarNumeros() } catch (err) { aviso(err.message, 'erro') }
+    try { await api('PATCH', `/api/numeros/${n.id}`, { limite_diario: Number(f.get('limite')), aquecimento: f.get('aquecimento') === 'on', disparos: f.get('disparos') === 'on', limite_disparo: Number(f.get('limite_disparo')) }); fecharModal(); aviso('Salvo'); carregarNumeros() } catch (err) { aviso(err.message, 'erro') }
   }
 }
 
