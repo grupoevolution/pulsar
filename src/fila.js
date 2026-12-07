@@ -66,6 +66,12 @@ function disponivel(n, p, semLimite = false) {
   return 'ok'
 }
 
+// Intervalo entre contatos: o próprio do chip, se tiver; senão o de Ajustes (em segundos)
+export function intervaloDe(n, p = lerAjustes().protecao) {
+  const min = n.intervalo_min || p.intervalo_min
+  return [min, Math.max(min, n.intervalo_max || (n.intervalo_min ? n.intervalo_min : p.intervalo_max))]
+}
+
 // Escolhe o número: primeiro o que já conversa com o cliente; senão o menos usado hoje
 function escolherNumero(item, p) {
   const telefone = item.telefone
@@ -87,7 +93,8 @@ function escolherNumero(item, p) {
   }
   const livres = numeros.filter((n) => disponivel(n, p) === 'ok')
   if (!livres.length) return { esperar: true }
-  livres.sort((a, b) => enviadasAutoHoje(a.id) / limiteDeHoje(a, p) - enviadasAutoHoje(b.id) / limiteDeHoje(b, p) || Math.random() - 0.5)
+  const uso = item.origem === 'disparo' ? (n) => disparosHoje(n.id) / limiteDisparoHoje(n, p) : (n) => enviadasAutoHoje(n.id) / limiteDeHoje(n, p)
+  livres.sort((a, b) => uso(a) - uso(b) || Math.random() - 0.5)
   return { numero: livres[0] }
 }
 
@@ -179,7 +186,7 @@ async function girar() {
         ocupado.delete(escolha.numero.id)
         // Depois de uma resposta, o intervalo que já corria continua valendo (no mínimo 30–60 s até o próximo contato novo)
         const prox = item.numero_fixo ? Math.max(livreEm.get(escolha.numero.id) || 0, Date.now() + aleatorio(30, 60) * 1000)
-          : Date.now() + aleatorio(p.intervalo_min, p.intervalo_max) * 1000
+          : Date.now() + aleatorio(...intervaloDe(escolha.numero, p)) * 1000
         livreEm.set(escolha.numero.id, prox)
         db.prepare('UPDATE numeros SET livre_em = ? WHERE id = ?').run(Math.round(prox), escolha.numero.id)
       })

@@ -36,7 +36,7 @@ export function numerosDeDisparo() {
   const p = lerAjustes().protecao
   return db.prepare('SELECT * FROM numeros WHERE disparos = 1 ORDER BY id').all().map((n) => ({
     id: n.id, nome: n.nome, conectado: !!wa.socketPronto(n.id), pausado: !!(n.pausado_ate && n.pausado_ate > Date.now()),
-    hoje: disparosHoje(n.id), limite: limiteDisparoHoje(n, p)
+    hoje: disparosHoje(n.id), limite: limiteDisparoHoje(n, p), intervalo: n.intervalo_min ? [n.intervalo_min, n.intervalo_max || n.intervalo_min] : null
   }))
 }
 

@@ -330,13 +330,17 @@ function limitesNumero(n) {
     <label class="manter"><input type="checkbox" name="aquecimento" ${n.aquecimento ? 'checked' : ''}><span class="caixa"></span>Aquecimento (começa com 20/dia e sobe 15 por dia)</label>
     <p class="sub" style="margin:10px 0 14px">Hoje o limite está em <b>${n.limite_hoje}</b>. Número novo ou que já levou bloqueio: deixe o aquecimento ligado.</p>
     <label class="manter"><input type="checkbox" name="disparos" ${n.disparos ? 'checked' : ''}><span class="caixa"></span>Usar este número em disparos</label>
-    <label class="campo" style="margin-top:10px"><span>Contatos novos de disparo por dia</span><input name="limite_disparo" type="number" min="1" max="500" value="${n.limite_disparo || 40}"><small>Sugestão: 30–50 em chip novo, até 100–150 em chip aquecido há semanas. Deixe o seu número principal fora dos disparos.</small></label>
+    <label class="campo" style="margin-top:10px"><span>Contatos novos de disparo por dia</span><input name="limite_disparo" type="number" min="1" max="500" value="${n.limite_disparo || 40}"><small>Sugestão: 20–40 em chip novo, até 60–150 em chip aquecido há semanas. Deixe o seu número principal fora dos disparos.</small></label>
+    <div class="form-grade" style="margin-top:10px">
+      <label class="campo"><span>Intervalo próprio: mínimo (min)</span><input name="imin" type="number" min="0.1" max="360" step="0.1" value="${n.intervalo_min ? Math.round(n.intervalo_min / 6) / 10 : ''}" placeholder="padrão"></label>
+      <label class="campo"><span>Intervalo próprio: máximo (min)</span><input name="imax" type="number" min="0.1" max="360" step="0.1" value="${n.intervalo_max ? Math.round(n.intervalo_max / 6) / 10 : ''}" placeholder="padrão"></label>
+    </div><small style="color:var(--texto-3)">Tempo entre um contato e outro só deste número. Vazio = usa o de Ajustes.</small>
     <div class="modal-botoes"><button type="button" class="btn" id="cLim">Cancelar</button><button class="btn primario">Salvar</button></div></form>`)
   $('#cLim').onclick = fecharModal
   $('#fLim').onsubmit = async (e) => {
     e.preventDefault()
     const f = new FormData(e.target)
-    try { await api('PATCH', `/api/numeros/${n.id}`, { limite_diario: Number(f.get('limite')), aquecimento: f.get('aquecimento') === 'on', disparos: f.get('disparos') === 'on', limite_disparo: Number(f.get('limite_disparo')) }); fecharModal(); aviso('Salvo'); carregarNumeros() } catch (err) { aviso(err.message, 'erro') }
+    try { await api('PATCH', `/api/numeros/${n.id}`, { limite_diario: Number(f.get('limite')), aquecimento: f.get('aquecimento') === 'on', disparos: f.get('disparos') === 'on', limite_disparo: Number(f.get('limite_disparo')), intervalo_min: f.get('imin') ? Math.round(Number(f.get('imin')) * 60) : null, intervalo_max: f.get('imin') ? Math.round(Number(f.get('imax') || f.get('imin')) * 60) : null }); fecharModal(); aviso('Salvo'); carregarNumeros() } catch (err) { aviso(err.message, 'erro') }
   }
 }
 

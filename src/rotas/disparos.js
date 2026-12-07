@@ -33,7 +33,7 @@ rotasDisparos.get('/disparos', (req, res) => {
   res.json({
     disparos: db.prepare('SELECT * FROM disparos ORDER BY id DESC').all().map((d) => resumo(d, ritmo)),
     chips, ritmo,
-    numeros: db.prepare('SELECT id, nome, telefone, disparos, limite_disparo FROM numeros ORDER BY id').all(),
+    numeros: db.prepare('SELECT id, nome, telefone, disparos, limite_disparo, intervalo_min, intervalo_max FROM numeros ORDER BY id').all(),
     listas: db.prepare('SELECT l.id, l.nome, (SELECT COUNT(*) FROM lista_contatos c WHERE c.lista_id = l.id) total FROM listas l ORDER BY l.id DESC').all(),
     padrao: ETAPAS_PADRAO
   })

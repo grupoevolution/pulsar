@@ -35,7 +35,15 @@ function pegar(req, res) {
 
 rotasNumeros.patch('/:id', async (req, res) => {
   const n = pegar(req, res); if (!n) return
-  const { nome, ativo, limite_diario, aquecimento, disparos, limite_disparo } = req.body || {}
+  const { nome, ativo, limite_diario, aquecimento, disparos, limite_disparo, intervalo_min, intervalo_max } = req.body || {}
+  // intervalo próprio do chip, em segundos (vazio/0 = usa o de Ajustes)
+  const seg = (v) => (v === null || v === '' || !Number(v) ? null : Math.max(5, Math.min(21600, Math.round(Number(v)))))
+  if (intervalo_min !== undefined || intervalo_max !== undefined) {
+    let a = seg(intervalo_min), b = seg(intervalo_max)
+    if (a && b && b < a) b = a
+    if (!a) b = null
+    db.prepare('UPDATE numeros SET intervalo_min = ?, intervalo_max = ? WHERE id = ?').run(a, b, n.id)
+  }
   if (typeof disparos === 'boolean') db.prepare('UPDATE numeros SET disparos = ? WHERE id = ?').run(disparos ? 1 : 0, n.id)
   if (limite_disparo !== undefined) db.prepare('UPDATE numeros SET limite_disparo = ? WHERE id = ?').run(Math.max(1, Math.min(500, Number(limite_disparo) || 40)), n.id)
   if (limite_diario !== undefined) db.prepare('UPDATE numeros SET limite_diario = ? WHERE id = ?').run(Math.max(1, Math.min(2000, Number(limite_diario) || 200)), n.id)

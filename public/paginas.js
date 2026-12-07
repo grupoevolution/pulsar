@@ -582,7 +582,7 @@ export async function desenharDisparos() {
       <button class="btn primario" id="btnNovoDisp">${icone('mais')}Novo disparo</button></div>
     <div class="secao subir" style="--d:.04s">
       <div class="secao-titulo">${icone('celular')}<h2>Chips de disparo</h2><span class="espaco"></span><button class="btn pequeno" id="btnChips">${icone('engrenagem')}Escolher chips</button></div>
-      ${chips.length ? `<div class="chips-linha">${chips.map((c) => `<div class="chip-num ${c.conectado && !c.pausado ? 'on' : ''}"><i></i><b>${esc(c.nome)}</b><small>${c.hoje}/${c.limite} hoje${c.pausado ? ' · pausado' : !c.conectado ? ' · desconectado' : ''}</small></div>`).join('')}</div>
+      ${chips.length ? `<div class="chips-linha">${chips.map((c) => `<div class="chip-num ${c.conectado && !c.pausado ? 'on' : ''}"><i></i><b>${esc(c.nome)}</b><small>${c.hoje}/${c.limite} hoje · ${c.intervalo ? `${minutos(c.intervalo[0])}–${minutos(c.intervalo[1])} min` : 'intervalo padrão'}${c.pausado ? ' · pausado' : !c.conectado ? ' · desconectado' : ''}</small></div>`).join('')}</div>
         <p class="secao-sub" style="margin:8px 0 0">Ritmo atual: até <b>${n(ritmo)}</b> contatos novos por dia, entre ${lerHoras()}. Para ir mais rápido, conecte mais chips (nunca aumente muito o limite de um chip só).</p>`
       : `<div class="aviso-caixa">${icone('alerta')}<div>Nenhum chip liberado ainda. Toque em <b>Escolher chips</b> e marque os números que podem disparar. <b>Deixe o seu número principal de fora</b>: se um chip for bloqueado, os outros e o principal continuam funcionando.</div></div>`}
     </div>
@@ -640,18 +640,26 @@ async function acaoDisparo(acao, id) {
   desenharDisparos()
 }
 
+const minutos = (s) => Math.round((s / 60) * 10) / 10
+
 async function escolherChips() {
-  const numeros = await api('GET', '/api/numeros')
-  abrirModal(`<h2>Chips de disparo</h2><p class="sub">Marque os números que podem disparar e quantos contatos novos cada um fala por dia. Chip novo: 30–50. Chip aquecido há semanas: até 100–150.</p>
-    <div class="lista-checks" style="max-height:none">${numeros.map((x) => `<div class="cel-cliente" style="display:flex;align-items:center;gap:10px;padding:8px 4px">
-      <label class="manter" style="margin:0;flex:1;min-width:0"><input type="checkbox" data-chip="${x.id}" ${x.disparos ? 'checked' : ''}><span class="caixa"></span><span><b>${esc(x.nome)}</b> <small style="color:var(--texto-3)">${x.telefone ? telefoneBonito(x.telefone) : ''} · ${x.estado === 'conectado' ? 'conectado' : 'desconectado'}</small></span></label>
-      <input type="number" min="1" max="500" data-lim="${x.id}" value="${x.limite_disparo || 40}" style="width:76px;background:rgba(7,6,13,.6);border:1px solid var(--borda);border-radius:10px;padding:8px;color:var(--texto-1)"><small style="color:var(--texto-3)">/dia</small></div>`).join('') || '<p class="vazio-mini">Nenhum número. Adicione na tela Números.</p>'}</div>
+  const [numeros, aj] = await Promise.all([api('GET', '/api/numeros'), api('GET', '/api/ajustes')])
+  const pMin = minutos(aj.protecao.intervalo_min), pMax = minutos(aj.protecao.intervalo_max)
+  abrirModal(`<h2>Chips de disparo</h2><p class="sub">Marque os números que podem disparar, quantos contatos novos cada um fala por dia e de quanto em quanto tempo. Intervalo vazio = usa o de Ajustes (${pMin} a ${pMax} min). Chip novo: 20–40 por dia e intervalo maior. Chip aquecido há semanas: pode ir a 60–150 com intervalo menor.</p>
+    <div class="lista-checks" style="max-height:none">${numeros.map((x) => `<div class="cel-cliente chip-config">
+      <label class="manter" style="margin:0;min-width:0"><input type="checkbox" data-chip="${x.id}" ${x.disparos ? 'checked' : ''}><span class="caixa"></span><span><b>${esc(x.nome)}</b> <small style="color:var(--texto-3)">${x.telefone ? telefoneBonito(x.telefone) : ''} · ${x.estado === 'conectado' ? 'conectado' : 'desconectado'}</small></span></label>
+      <div class="chip-campos">
+        <label><input type="number" min="1" max="500" data-lim="${x.id}" value="${x.limite_disparo || 40}"><small>por dia</small></label>
+        <label><small>a cada</small><input type="number" min="0.1" max="360" step="0.1" data-imin="${x.id}" value="${x.intervalo_min ? minutos(x.intervalo_min) : ''}" placeholder="${pMin}"><small>a</small><input type="number" min="0.1" max="360" step="0.1" data-imax="${x.id}" value="${x.intervalo_max ? minutos(x.intervalo_max) : ''}" placeholder="${pMax}"><small>min</small></label>
+      </div></div>`).join('') || '<p class="vazio-mini">Nenhum número. Adicione na tela Números.</p>'}</div>
     <div class="modal-botoes"><button class="btn" id="cChips">Cancelar</button><button class="btn primario" id="okChips">Salvar</button></div>`)
   $('#cChips').onclick = fecharModal
   $('#okChips').onclick = async () => {
     try {
       for (const x of numeros) {
-        await api('PATCH', `/api/numeros/${x.id}`, { disparos: $(`[data-chip="${x.id}"]`).checked, limite_disparo: Number($(`[data-lim="${x.id}"]`).value) })
+        const imin = $(`[data-imin="${x.id}"]`).value, imax = $(`[data-imax="${x.id}"]`).value
+        await api('PATCH', `/api/numeros/${x.id}`, { disparos: $(`[data-chip="${x.id}"]`).checked, limite_disparo: Number($(`[data-lim="${x.id}"]`).value),
+          intervalo_min: imin ? Math.round(Number(imin) * 60) : null, intervalo_max: imin ? Math.round(Number(imax || imin) * 60) : null })
       }
       fecharModal(); aviso('Chips salvos'); desenharDisparos()
     } catch (e) { aviso(e.message, 'erro') }
